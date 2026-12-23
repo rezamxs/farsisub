@@ -28,6 +28,19 @@ const styleButtons = Array.from(document.querySelectorAll('.style-btn'));
 let selectedFontSize = 'medium';
 let selectedSubtitleStyle = 'glass';
 
+const REQUIRED_ORIGINS = ['https://generativelanguage.googleapis.com/*'];
+
+async function ensureHostPermission() {
+  if (!chrome.permissions?.contains || !chrome.permissions?.request) return true;
+  try {
+    const has = await chrome.permissions.contains({ origins: REQUIRED_ORIGINS });
+    if (has) return true;
+    return await chrome.permissions.request({ origins: REQUIRED_ORIGINS });
+  } catch {
+    return true;
+  }
+}
+
 function sendBg(message) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(message, (res) => {
@@ -251,6 +264,12 @@ refreshModelsBtn.addEventListener('click', async () => {
   }
 
   refreshModelsBtn.disabled = true;
+  const granted = await ensureHostPermission();
+  if (!granted) {
+    refreshModelsBtn.disabled = false;
+    showFeedback('برای دریافت مدل‌ها، دسترسی اتصال به سرویس Gemini باید تأیید شود.', 'error');
+    return;
+  }
   showFeedback('در حال دریافت لیست مدل‌های فعال اکانت شما...', 'ok');
 
   const res = await sendBg({ type: 'LIST_MODELS', apiKey });
@@ -322,6 +341,12 @@ testBtn.addEventListener('click', async () => {
   }
 
   testBtn.disabled = true;
+  const granted = await ensureHostPermission();
+  if (!granted) {
+    testBtn.disabled = false;
+    showFeedback('برای تست اتصال، دسترسی به سرویس Gemini در مرورگر باید تأیید شود.', 'error');
+    return;
+  }
   showFeedback('در حال بررسی اتصال به Gemini...', 'ok');
 
   await sendBg({

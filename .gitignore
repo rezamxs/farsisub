@@ -1,5 +1,7 @@
 node_modules/
+dist/
 *.zip
+*.xpi
 *.crx
 *.pem
 .env

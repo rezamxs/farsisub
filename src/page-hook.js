@@ -8,6 +8,23 @@
   const EVENT_STATUS = 'yt-fa-sub:caption-status';
   const EVENT_REQUEST = 'yt-fa-sub:request-captions';
 
+  // Serialize CustomEvent payloads as JSON strings so Firefox Xray wrappers never block cross-world access
+  function emitEvent(name, detail) {
+    window.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(detail) }));
+  }
+
+  function readEventDetail(event) {
+    const raw = event?.detail;
+    if (typeof raw === 'string') {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    return raw && typeof raw === 'object' ? raw : null;
+  }
+
   // Keep the latest intercepted English caption body per videoId (capped to 10 videos)
   const interceptedCache = new Map();
   const originalFetch = window.fetch.bind(window);
@@ -84,7 +101,7 @@
       interceptedCache.delete(oldestKey);
     }
 
-    window.dispatchEvent(new CustomEvent(EVENT_TIMEDTEXT, { detail: record }));
+    emitEvent(EVENT_TIMEDTEXT, record);
   }
 
   // Intercept window.fetch for /api/timedtext responses
@@ -257,7 +274,7 @@
 
     const cached = interceptedCache.get(videoId);
     if (cached) {
-      window.dispatchEvent(new CustomEvent(EVENT_TIMEDTEXT, { detail: cached }));
+      emitEvent(EVENT_TIMEDTEXT, cached);
       return;
     }
 
@@ -270,16 +287,12 @@
 
     const cachedAfterWait = interceptedCache.get(videoId);
     if (cachedAfterWait) {
-      window.dispatchEvent(new CustomEvent(EVENT_TIMEDTEXT, { detail: cachedAfterWait }));
+      emitEvent(EVENT_TIMEDTEXT, cachedAfterWait);
       return;
     }
 
     if (!playerResponse) {
-      window.dispatchEvent(
-        new CustomEvent(EVENT_STATUS, {
-          detail: { videoId, status: 'player-unavailable' },
-        })
-      );
+      emitEvent(EVENT_STATUS, { videoId, status: 'player-unavailable' });
       return;
     }
 
@@ -287,11 +300,7 @@
     const track = pickBestEnglishTrack(tracks);
 
     if (!track || !track.baseUrl) {
-      window.dispatchEvent(
-        new CustomEvent(EVENT_STATUS, {
-          detail: { videoId, status: 'no-english-captions' },
-        })
-      );
+      emitEvent(EVENT_STATUS, { videoId, status: 'no-english-captions' });
       return;
     }
 
@@ -338,15 +347,12 @@
       }
     }
 
-    window.dispatchEvent(
-      new CustomEvent(EVENT_STATUS, {
-        detail: { videoId, status: 'fetch-failed' },
-      })
-    );
+    emitEvent(EVENT_STATUS, { videoId, status: 'fetch-failed' });
   }
 
   window.addEventListener(EVENT_REQUEST, (event) => {
-    const videoId = event?.detail?.videoId;
+    const detail = readEventDetail(event);
+    const videoId = detail?.videoId;
     if (videoId) {
       handleCaptionRequest(videoId).catch(() => {});
     }

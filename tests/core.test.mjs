@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import os from 'node:os';
+import { buildPackages, createFirefoxManifest } from '../scripts/package.mjs';
+
 import {
   buildGenerationConfig,
   createGeminiTranslator,
@@ -41,6 +44,41 @@ test('manifest.json is valid MV3 and references existing files', () => {
     for (const cssFile of cs.css || []) {
       assert.ok(fs.existsSync(path.join(extRoot, cssFile)), `Missing CSS: ${cssFile}`);
     }
+  }
+});
+
+test('createFirefoxManifest produces valid Firefox MV3 manifest with gecko settings', () => {
+  const chromeManifest = JSON.parse(fs.readFileSync(path.join(extRoot, 'manifest.json'), 'utf8'));
+  const ffManifest = createFirefoxManifest(chromeManifest);
+
+  assert.equal(ffManifest.manifest_version, 3);
+  assert.equal(ffManifest.background.service_worker, undefined);
+  assert.deepEqual(ffManifest.background.scripts, ['src/background.js']);
+  assert.equal(ffManifest.background.type, 'module');
+  assert.equal(ffManifest.browser_specific_settings.gecko.id, 'farsisub@rezamxs.github.io');
+  assert.equal(ffManifest.browser_specific_settings.gecko.strict_min_version, '128.0');
+  assert.ok(ffManifest.host_permissions.includes('https://www.youtube.com/*'));
+  assert.ok(ffManifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
+});
+
+test('buildPackages writes valid Chrome .zip and Firefox .xpi archives with POSIX paths', () => {
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'farsisub-pkg-'));
+  try {
+    const res = buildPackages(extRoot, tmpOut);
+    assert.ok(fs.existsSync(res.chromeZipPath));
+    assert.ok(fs.existsSync(res.firefoxXpiPath));
+    assert.ok(res.chromeBytes > 1000);
+    assert.ok(res.firefoxBytes > 1000);
+
+    for (const archivePath of [res.chromeZipPath, res.firefoxXpiPath]) {
+      const buf = fs.readFileSync(archivePath);
+      assert.equal(buf.readUInt32LE(0), 0x04034b50, 'Valid ZIP local file header signature');
+      assert.ok(!buf.includes(Buffer.from('src\\')), 'Must use POSIX forward slashes, not backslashes');
+      assert.ok(buf.includes(Buffer.from('src/background.js')));
+      assert.ok(buf.includes(Buffer.from('manifest.json')));
+    }
+  } finally {
+    fs.rmSync(tmpOut, { recursive: true, force: true });
   }
 });
 

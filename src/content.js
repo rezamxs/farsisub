@@ -450,18 +450,30 @@
     state.rafId = requestAnimationFrame(tick);
   }
 
+  function readEventDetail(event) {
+    const raw = event?.detail;
+    if (typeof raw === 'string') {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    return raw && typeof raw === 'object' ? raw : null;
+  }
+
   function requestCaptionsForCurrentVideo() {
     if (!state.videoId || !state.enabled) return;
     setStatus('در حال دریافت زیرنویس انگلیسی ویدیو...', 'info');
     window.dispatchEvent(
       new CustomEvent(EVENT_REQUEST, {
-        detail: { videoId: state.videoId },
+        detail: JSON.stringify({ videoId: state.videoId }),
       })
     );
   }
 
   async function onTimedTextCaptured(event) {
-    const detail = event?.detail;
+    const detail = readEventDetail(event);
     if (!detail || !detail.videoId || detail.videoId !== state.videoId) return;
 
     const incomingTrackKey = `${detail.lang || 'en'}:${detail.kind || 'manual'}`;
@@ -510,7 +522,7 @@
   }
 
   function onCaptionStatus(event) {
-    const detail = event?.detail;
+    const detail = readEventDetail(event);
     if (!detail || detail.videoId !== state.videoId) return;
     if (state.cues.length > 0) return;
 
