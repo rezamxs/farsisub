@@ -1,0 +1,154 @@
+/* Hide native YouTube captions visually (keep mounted so player still fetches signed timedtext) */
+.yt-fa-sub-active .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.yt-fa-sub-overlay {
+  position: absolute;
+  inset-inline: 5%;
+  bottom: 72px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  direction: rtl;
+  text-align: center;
+  transition: bottom 0.18s ease;
+  font-family: 'Vazirmatn', 'Vazir', 'IRANSans', 'Tahoma', 'Segoe UI', sans-serif;
+}
+
+.ytp-autohide .yt-fa-sub-overlay {
+  bottom: 28px;
+}
+
+.ytp-fullscreen .yt-fa-sub-overlay {
+  bottom: 94px;
+}
+
+.ytp-fullscreen.ytp-autohide .yt-fa-sub-overlay {
+  bottom: 44px;
+}
+
+.yt-fa-sub-overlay[hidden] {
+  display: none !important;
+}
+
+.yt-fa-sub-text {
+  max-width: min(86%, 980px);
+  padding: 8px 20px;
+  border-radius: 10px;
+  color: #f8f9fb;
+  line-height: 1.72;
+  font-weight: 600;
+  letter-spacing: 0;
+  direction: rtl;
+  unicode-bidi: plaintext;
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: opacity 0.1s ease-out;
+}
+
+/* Style 1: Cinema glass (default) */
+.yt-fa-sub-overlay[data-style='glass'] .yt-fa-sub-text,
+.yt-fa-sub-overlay:not([data-style]) .yt-fa-sub-text {
+  background: rgba(14, 17, 24, 0.76);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.36);
+}
+
+/* Style 2: High-contrast solid cinema bar */
+.yt-fa-sub-overlay[data-style='solid'] .yt-fa-sub-text {
+  background: rgba(10, 11, 15, 0.92);
+  border: 1px solid rgba(245, 158, 11, 0.22);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* Style 3: Clean cinema outline (no box) */
+.yt-fa-sub-overlay[data-style='outline'] .yt-fa-sub-text {
+  background: transparent;
+  padding: 4px 12px;
+  color: #fffbeb;
+  text-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.96),
+    0 0 10px rgba(0, 0, 0, 0.95),
+    1px 1px 0 rgba(0, 0, 0, 0.95),
+    -1px -1px 0 rgba(0, 0, 0, 0.95),
+    1px -1px 0 rgba(0, 0, 0, 0.95),
+    -1px 1px 0 rgba(0, 0, 0, 0.95);
+}
+
+.yt-fa-sub-overlay[data-size='small'] .yt-fa-sub-text {
+  font-size: clamp(15px, 1.55vw, 22px);
+}
+
+.yt-fa-sub-overlay[data-size='medium'] .yt-fa-sub-text {
+  font-size: clamp(18px, 2vw, 30px);
+}
+
+.yt-fa-sub-overlay[data-size='large'] .yt-fa-sub-text {
+  font-size: clamp(22px, 2.5vw, 38px);
+}
+
+.yt-fa-sub-text[hidden],
+.yt-fa-sub-status[hidden] {
+  display: none !important;
+}
+
+.yt-fa-sub-status {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(17, 19, 24, 0.86);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fef3c7;
+  font-size: 13px;
+  line-height: 1.5;
+  direction: rtl;
+  unicode-bidi: plaintext;
+}
+
+.yt-fa-sub-status-error {
+  background: rgba(127, 29, 29, 0.92);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fee2e2;
+}
+
+/* YouTube player quick toggle button */
+.yt-fa-sub-toggle-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Vazirmatn', 'Vazir', 'Tahoma', sans-serif !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  position: relative;
+}
+
+.yt-fa-sub-toggle-btn.yt-fa-sub-btn-on {
+  color: #ffffff !important;
+}
+
+.yt-fa-sub-toggle-btn.yt-fa-sub-btn-on::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  inset-inline: 10px;
+  height: 3px;
+  border-radius: 2px;
+  background: #f59e0b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-fa-sub-overlay,
+  .yt-fa-sub-text {
+    transition: none;
+  }
+}

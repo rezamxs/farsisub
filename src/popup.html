@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FarsiSub — زیرنویس فارسی یوتیوب</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="7" fill="#1A1E27" stroke="#F59E0B" stroke-opacity="0.45" />
+            <path d="M11.5 8.5L18.5 12.2L11.5 15.9V8.5Z" fill="#F59E0B" />
+            <rect x="6" y="18.5" width="16" height="2.4" rx="1.2" fill="#F8F9FB" />
+            <rect x="9" y="22.2" width="10" height="2" rx="1" fill="#9CA3B2" />
+          </svg>
+        </span>
+        <div>
+          <div class="brand-title">
+            <h1>فارسی‌ساب</h1>
+            <span class="brand-en" dir="ltr">FarsiSub</span>
+          </div>
+          <p class="brand-sub">زیرنویس روان و هم‌زمان برای یوتیوب</p>
+        </div>
+      </div>
+
+      <label class="switch" title="روشن یا خاموش کردن زیرنویس فارسی">
+        <input id="enabledToggle" type="checkbox" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="live-strip" aria-label="وضعیت ویدیوی فعلی">
+      <div class="live-head">
+        <div class="live-indicator">
+          <span id="statusDot" class="status-dot idle" aria-hidden="true"></span>
+          <span id="videoStatusHeadline" class="live-title">در حال بررسی تب یوتیوب...</span>
+        </div>
+        <button id="retryVideoBtn" type="button" class="btn-inline">تلاش مجدد</button>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <p id="videoStatusDetail" class="live-detail"></p>
+    </section>
+
+    <section class="preview-stage" aria-label="پیش‌نمایش ظاهر زیرنویس">
+      <div class="preview-frame" id="previewFrame" data-size="medium" data-style="glass">
+        <span class="preview-caption">این یک زیرنویس آزمایشی فارسی روی ویدیوست</span>
+      </div>
+
+      <div class="appearance-grid">
+        <div class="control-group">
+          <span class="control-label">اندازهٔ قلم</span>
+          <div class="segmented" role="radiogroup" aria-label="اندازه قلم زیرنویس">
+            <button type="button" class="seg-btn" data-size="small" role="radio" aria-checked="false">کوچک</button>
+            <button type="button" class="seg-btn" data-size="medium" role="radio" aria-checked="true">متوسط</button>
+            <button type="button" class="seg-btn" data-size="large" role="radio" aria-checked="false">بزرگ</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="control-label">پس‌زمینه</span>
+          <div class="segmented" role="radiogroup" aria-label="سبک پس‌زمینه زیرنویس">
+            <button type="button" class="style-btn" data-style="glass" role="radio" aria-checked="true">شیشه‌ای</button>
+            <button type="button" class="style-btn" data-style="solid" role="radio" aria-checked="false">تیره</button>
+            <button type="button" class="style-btn" data-style="outline" role="radio" aria-checked="false">بدون کادر</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="settings-panel" aria-label="تنظیمات اتصال Gemini">
+      <div class="field">
+        <div class="label-row">
+          <label for="apiKeyInput">کلید <bdi dir="ltr">Gemini API</bdi></label>
+          <a class="ext-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">
+            دریافت از <bdi dir="ltr">AI Studio</bdi>
+          </a>
+        </div>
+        <div class="input-row">
+          <input
+            id="apiKeyInput"
+            type="password"
+            dir="ltr"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="AIza..."
+          />
+          <button id="toggleKeyVisibility" type="button" class="btn-ghost" aria-label="نمایش یا مخفی‌سازی کلید">
+            نمایش
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label-row">
+          <label for="modelSelect">مدل ترجمه</label>
+          <button id="refreshModelsBtn" type="button" class="btn-inline">یافتن مدل‌های فعال</button>
+        </div>
+        <select id="modelSelect" dir="ltr">
+          <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+          <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+          <option value="custom">مدل دلخواه...</option>
+        </select>
+        <input
+          id="customModelInput"
+          type="text"
+          dir="ltr"
+          spellcheck="false"
+          placeholder="مثلاً gemini-3.6-flash"
+          hidden
+        />
+      </div>
+
+      <div class="actions">
+        <button id="saveBtn" type="button" class="btn-primary">ذخیره تغییرات</button>
+        <button id="testBtn" type="button" class="btn-secondary">تست اتصال</button>
+      </div>
+
+      <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <footer class="footer">
+      <span id="cacheInfo">حافظهٔ نهان: ...</span>
+      <div class="footer-actions">
+        <button id="clearCacheBtn" type="button" class="btn-inline">پاک‌کردن کش</button>
+        <span class="version-tag" dir="ltr">v1.0.0</span>
+      </div>
+    </footer>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

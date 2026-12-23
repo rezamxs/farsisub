@@ -1,0 +1,390 @@
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_PRESETS = [
+  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
+  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
+];
+
+const enabledToggle = document.getElementById('enabledToggle');
+const apiKeyInput = document.getElementById('apiKeyInput');
+const toggleKeyVisibility = document.getElementById('toggleKeyVisibility');
+const modelSelect = document.getElementById('modelSelect');
+const customModelInput = document.getElementById('customModelInput');
+const refreshModelsBtn = document.getElementById('refreshModelsBtn');
+const saveBtn = document.getElementById('saveBtn');
+const testBtn = document.getElementById('testBtn');
+const feedback = document.getElementById('feedback');
+const cacheInfo = document.getElementById('cacheInfo');
+const clearCacheBtn = document.getElementById('clearCacheBtn');
+const statusDot = document.getElementById('statusDot');
+const videoStatusHeadline = document.getElementById('videoStatusHeadline');
+const videoStatusDetail = document.getElementById('videoStatusDetail');
+const progressBar = document.getElementById('progressBar');
+const retryVideoBtn = document.getElementById('retryVideoBtn');
+const previewFrame = document.getElementById('previewFrame');
+const sizeButtons = Array.from(document.querySelectorAll('.seg-btn'));
+const styleButtons = Array.from(document.querySelectorAll('.style-btn'));
+
+let selectedFontSize = 'medium';
+let selectedSubtitleStyle = 'glass';
+
+function sendBg(message) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(message, (res) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      resolve(res || { ok: false, error: 'پاسخی از پس‌زمینه دریافت نشد.' });
+    });
+  });
+}
+
+function showFeedback(text, type = 'ok') {
+  feedback.hidden = false;
+  feedback.textContent = text;
+  feedback.className = `feedback ${type}`;
+}
+
+function setFontSizeUI(size) {
+  selectedFontSize = size;
+  previewFrame.dataset.size = size;
+  for (const btn of sizeButtons) {
+    const active = btn.dataset.size === size;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+
+function setSubtitleStyleUI(style) {
+  selectedSubtitleStyle = style;
+  previewFrame.dataset.style = style;
+  for (const btn of styleButtons) {
+    const active = btn.dataset.style === style;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', String(active));
+  }
+}
+
+function populateModelOptions(models, selectedModel) {
+  const list = Array.isArray(models) && models.length > 0
+    ? models.map((m) => ({
+        id: m.id,
+        label: m.displayName && m.displayName !== m.id ? `${m.id} — ${m.displayName}` : m.id,
+      }))
+    : DEFAULT_PRESETS;
+
+  modelSelect.textContent = '';
+  const ids = new Set();
+
+  for (const item of list) {
+    if (!item.id || ids.has(item.id)) continue;
+    ids.add(item.id);
+    const opt = document.createElement('option');
+    opt.value = item.id;
+    opt.textContent = item.label;
+    modelSelect.appendChild(opt);
+  }
+
+  const customOpt = document.createElement('option');
+  customOpt.value = 'custom';
+  customOpt.textContent = 'مدل دلخواه...';
+  modelSelect.appendChild(customOpt);
+
+  if (selectedModel && ids.has(selectedModel)) {
+    modelSelect.value = selectedModel;
+    customModelInput.value = '';
+  } else if (selectedModel) {
+    modelSelect.value = 'custom';
+    customModelInput.value = selectedModel;
+  } else {
+    modelSelect.value = list[0]?.id || DEFAULT_MODEL;
+    customModelInput.value = '';
+  }
+
+  syncCustomModelVisibility();
+}
+
+function getSelectedModel() {
+  if (modelSelect.value === 'custom') {
+    return customModelInput.value.trim();
+  }
+  return modelSelect.value;
+}
+
+function syncCustomModelVisibility() {
+  customModelInput.hidden = modelSelect.value !== 'custom';
+}
+
+async function refreshCacheStats() {
+  const res = await sendBg({ type: 'GET_CACHE_STATS' });
+  if (res.ok) {
+    cacheInfo.textContent = `حافظهٔ نهان: ${res.count} ویدیو`;
+  } else {
+    cacheInfo.textContent = 'حافظهٔ نهان: نامشخص';
+  }
+}
+
+async function refreshVideoStatus() {
+  const res = await sendBg({ type: 'GET_ACTIVE_TAB_STATUS' });
+  if (!res.ok || !res.status) {
+    statusDot.className = 'status-dot idle';
+    videoStatusHeadline.textContent = 'ویدیوی یوتیوب فعالی متصل نیست';
+    videoStatusDetail.textContent = 'اگر ویدیو باز است، صفحه را یک‌بار F5 بزنید.';
+    progressBar.style.width = '0%';
+    return;
+  }
+
+  const s = res.status;
+  if (!s.videoId) {
+    statusDot.className = 'status-dot idle';
+    videoStatusHeadline.textContent = 'در صفحهٔ ویدیو نیستید';
+    videoStatusDetail.textContent = 'یک ویدیوی انگلیسی در یوتیوب باز کنید.';
+    progressBar.style.width = '0%';
+    return;
+  }
+
+  if (!s.enabled) {
+    statusDot.className = 'status-dot idle';
+    videoStatusHeadline.textContent = 'زیرنویس فارسی خاموش است';
+    videoStatusDetail.textContent = `شناسهٔ ویدیو: ${s.videoId}`;
+    progressBar.style.width = '0%';
+    return;
+  }
+
+  const pct = s.cuesCount > 0 ? Math.min(100, Math.round((s.translatedCount / s.cuesCount) * 100)) : 0;
+  progressBar.style.width = `${pct}%`;
+
+  if (s.hasErrorStop || s.statusKind === 'error') {
+    statusDot.className = 'status-dot error';
+    videoStatusHeadline.textContent = 'نیاز به بررسی';
+    videoStatusDetail.textContent = s.statusText || 'خطا در ترجمهٔ این ویدیو.';
+    return;
+  }
+
+  if (s.cuesCount > 0) {
+    const working = s.inFlightCount > 0;
+    statusDot.className = `status-dot ${working ? 'working' : 'ready'}`;
+    videoStatusHeadline.textContent = working
+      ? `در حال ترجمه (${s.translatedCount} از ${s.cuesCount} خط)`
+      : `آماده و هم‌زمان (${s.translatedCount} از ${s.cuesCount} خط)`;
+    videoStatusDetail.textContent = s.statusText || `زیرنویس منبع: ${s.trackKey || 'en'}`;
+    return;
+  }
+
+  statusDot.className = 'status-dot working';
+  videoStatusHeadline.textContent = 'در انتظار زیرنویس انگلیسی...';
+  videoStatusDetail.textContent = s.statusText || `ویدیو: ${s.videoId}`;
+}
+
+async function loadState() {
+  const res = await sendBg({ type: 'GET_SETTINGS' });
+  if (res.ok && res.settings) {
+    enabledToggle.checked = Boolean(res.settings.enabled);
+    apiKeyInput.value = res.settings.apiKey || '';
+    setFontSizeUI(res.settings.fontSize || 'medium');
+    setSubtitleStyleUI(res.settings.subtitleStyle || 'glass');
+    populateModelOptions(res.settings.cachedModels, res.settings.model || DEFAULT_MODEL);
+  } else {
+    populateModelOptions(null, DEFAULT_MODEL);
+  }
+  await Promise.all([refreshCacheStats(), refreshVideoStatus()]);
+}
+
+toggleKeyVisibility.addEventListener('click', () => {
+  const isPassword = apiKeyInput.type === 'password';
+  apiKeyInput.type = isPassword ? 'text' : 'password';
+  toggleKeyVisibility.textContent = isPassword ? 'مخفی' : 'نمایش';
+});
+
+modelSelect.addEventListener('change', async () => {
+  syncCustomModelVisibility();
+  if (modelSelect.value !== 'custom') {
+    const res = await sendBg({
+      type: 'SAVE_SETTINGS',
+      settings: { model: modelSelect.value },
+    });
+    if (res.ok) {
+      showFeedback(`مدل روی «${modelSelect.value}» ذخیره شد.`, 'ok');
+    }
+  }
+});
+
+retryVideoBtn.addEventListener('click', async () => {
+  retryVideoBtn.disabled = true;
+  const res = await sendBg({ type: 'RETRY_ACTIVE_TAB' });
+  retryVideoBtn.disabled = false;
+  if (res.ok) {
+    showFeedback('درخواست ترجمهٔ مجدد ارسال شد.', 'ok');
+    setTimeout(refreshVideoStatus, 800);
+    setTimeout(refreshVideoStatus, 2500);
+  } else {
+    showFeedback(res.error || 'ارسال درخواست به تب یوتیوب ناموفق بود.', 'error');
+  }
+});
+
+for (const btn of sizeButtons) {
+  btn.addEventListener('click', async () => {
+    setFontSizeUI(btn.dataset.size);
+    await sendBg({
+      type: 'SAVE_SETTINGS',
+      settings: { fontSize: btn.dataset.size },
+    });
+  });
+}
+
+for (const btn of styleButtons) {
+  btn.addEventListener('click', async () => {
+    setSubtitleStyleUI(btn.dataset.style);
+    await sendBg({
+      type: 'SAVE_SETTINGS',
+      settings: { subtitleStyle: btn.dataset.style },
+    });
+  });
+}
+
+refreshModelsBtn.addEventListener('click', async () => {
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) {
+    showFeedback('اول کلید Gemini API را وارد کنید.', 'error');
+    return;
+  }
+
+  refreshModelsBtn.disabled = true;
+  showFeedback('در حال دریافت لیست مدل‌های فعال اکانت شما...', 'ok');
+
+  const res = await sendBg({ type: 'LIST_MODELS', apiKey });
+  refreshModelsBtn.disabled = false;
+
+  if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
+    const current = getSelectedModel();
+    const keepCurrent = res.models.some((m) => m.id === current) ? current : res.models[0].id;
+    populateModelOptions(res.models, keepCurrent);
+    await sendBg({
+      type: 'SAVE_SETTINGS',
+      settings: { apiKey, model: keepCurrent },
+    });
+    showFeedback(`${res.models.length} مدل فعال یافت شد و «${keepCurrent}» انتخاب شد.`, 'ok');
+  } else {
+    showFeedback(res.error || 'مدل فعالی برای این کلید یافت نشد.', 'error');
+  }
+});
+
+enabledToggle.addEventListener('change', async () => {
+  const res = await sendBg({
+    type: 'SAVE_SETTINGS',
+    settings: { enabled: enabledToggle.checked },
+  });
+  if (res.ok) {
+    showFeedback(enabledToggle.checked ? 'زیرنویس فارسی فعال شد.' : 'زیرنویس فارسی خاموش شد.', 'ok');
+    setTimeout(refreshVideoStatus, 250);
+  }
+});
+
+saveBtn.addEventListener('click', async () => {
+  const model = getSelectedModel();
+  if (!model) {
+    showFeedback('لطفاً نام مدل را وارد کنید.', 'error');
+    return;
+  }
+
+  saveBtn.disabled = true;
+  const res = await sendBg({
+    type: 'SAVE_SETTINGS',
+    settings: {
+      apiKey: apiKeyInput.value.trim(),
+      model,
+      enabled: enabledToggle.checked,
+      fontSize: selectedFontSize,
+      subtitleStyle: selectedSubtitleStyle,
+    },
+  });
+  saveBtn.disabled = false;
+
+  if (res.ok) {
+    showFeedback('تغییرات ذخیره شد.', 'ok');
+    setTimeout(refreshVideoStatus, 300);
+  } else {
+    showFeedback(res.error || 'خطا در ذخیرهٔ تغییرات.', 'error');
+  }
+});
+
+testBtn.addEventListener('click', async () => {
+  const apiKey = apiKeyInput.value.trim();
+  const model = getSelectedModel();
+  if (!apiKey) {
+    showFeedback('اول کلید Gemini API را وارد کنید.', 'error');
+    return;
+  }
+  if (!model) {
+    showFeedback('نام مدل را مشخص کنید.', 'error');
+    return;
+  }
+
+  testBtn.disabled = true;
+  showFeedback('در حال بررسی اتصال به Gemini...', 'ok');
+
+  await sendBg({
+    type: 'SAVE_SETTINGS',
+    settings: {
+      apiKey,
+      enabled: enabledToggle.checked,
+      fontSize: selectedFontSize,
+      subtitleStyle: selectedSubtitleStyle,
+    },
+  });
+
+  const res = await sendBg({
+    type: 'TEST_CONNECTION',
+    apiKey,
+    model,
+  });
+
+  testBtn.disabled = false;
+
+  if (res.ok) {
+    if (Array.isArray(res.availableModels) && res.availableModels.length > 0) {
+      populateModelOptions(res.availableModels, res.model);
+    }
+    await sendBg({
+      type: 'SAVE_SETTINGS',
+      settings: {
+        apiKey,
+        model: res.model,
+        enabled: enabledToggle.checked,
+        fontSize: selectedFontSize,
+        subtitleStyle: selectedSubtitleStyle,
+      },
+    });
+    let switchNote = `اتصال موفق (${res.model}) — `;
+    if (res.autoSwitchedFrom) {
+      switchNote =
+        res.autoSwitchReason === 'overloaded'
+          ? `مدل «${res.autoSwitchedFrom}» شلوغ بود و به «${res.model}» تغییر کرد — `
+          : `مدل «${res.autoSwitchedFrom}» یافت نشد و به «${res.model}» تغییر کرد — `;
+    }
+    showFeedback(`${switchNote}نمونه ترجمه: «${res.sample}»`, 'ok');
+    setTimeout(refreshVideoStatus, 400);
+  } else {
+    if (Array.isArray(res.availableModels) && res.availableModels.length > 0) {
+      populateModelOptions(res.availableModels, res.availableModels[0].id);
+    }
+    showFeedback(res.error || 'اتصال برقرار نشد.', 'error');
+  }
+});
+
+clearCacheBtn.addEventListener('click', async () => {
+  clearCacheBtn.disabled = true;
+  const res = await sendBg({ type: 'CLEAR_CACHE' });
+  clearCacheBtn.disabled = false;
+  if (res.ok) {
+    showFeedback('حافظهٔ نهان پاک شد.', 'ok');
+    await refreshCacheStats();
+  } else {
+    showFeedback(res.error || 'پاک‌کردن کش ناموفق بود.', 'error');
+  }
+});
+
+loadState();
+// Keep the live progress strip fresh while the popup is open
+setInterval(refreshVideoStatus, 1500);

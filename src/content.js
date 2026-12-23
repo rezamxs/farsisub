@@ -1,0 +1,654 @@
+(function initYouTubePersianSubtitles() {
+  'use strict';
+
+  const Subtitles = globalThis.YTFaSubtitles;
+  const Scheduler = globalThis.YTFaScheduler;
+  if (!Subtitles || !Scheduler) return;
+
+  const EVENT_TIMEDTEXT = 'yt-fa-sub:timedtext';
+  const EVENT_STATUS = 'yt-fa-sub:caption-status';
+  const EVENT_REQUEST = 'yt-fa-sub:request-captions';
+
+  const state = {
+    enabled: true,
+    fontSize: 'medium',
+    subtitleStyle: 'glass',
+    videoId: null,
+    trackKey: null,
+    cues: [],
+    translatedMap: new Map(),
+    inFlightIds: new Set(),
+    generation: 0,
+    activeCueId: null,
+    lastRenderedText: '',
+    statusText: '',
+    statusKind: 'info', // 'info' | 'error'
+    hasErrorStop: false,
+    retryAfterMs: 0,
+    rafId: null,
+    videoEl: null,
+    overlayEl: null,
+    textEl: null,
+    statusEl: null,
+    toggleBtn: null,
+    lastDomCheckMs: 0,
+    lastScheduleCheckMs: 0,
+  };
+
+  function getVideoIdFromUrl() {
+    try {
+      const url = new URL(window.location.href);
+      if (url.pathname === '/watch') {
+        return url.searchParams.get('v') || null;
+      }
+      if (url.pathname.startsWith('/shorts/')) {
+        return url.pathname.split('/')[2] || null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function sendBackground(message) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(message, (response) => {
+          if (chrome.runtime.lastError) {
+            const msg = chrome.runtime.lastError.message || '';
+            if (/context invalidated/i.test(msg)) {
+              state.hasErrorStop = true;
+              setStatus('افزونه به‌روزرسانی شده است — صفحهٔ یوتیوب را یک‌بار Refresh (F5) کنید.', 'error');
+            }
+            resolve({ ok: false, error: msg });
+            return;
+          }
+          resolve(response || { ok: false, error: 'پاسخی دریافت نشد.' });
+        });
+      } catch (err) {
+        const msg = err?.message || 'خطا در ارتباط با افزونه.';
+        if (/context invalidated/i.test(msg)) {
+          state.hasErrorStop = true;
+          setStatus('افزونه به‌روزرسانی شده است — صفحهٔ یوتیوب را یک‌بار Refresh (F5) کنید.', 'error');
+        }
+        resolve({ ok: false, error: msg });
+      }
+    });
+  }
+
+  function getPlayerContainer() {
+    return document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+  }
+
+  function ensureOverlay() {
+    const player = getPlayerContainer();
+    if (!player) return null;
+
+    if (state.overlayEl && player.contains(state.overlayEl)) {
+      applyOverlaySettings(player);
+      return state.overlayEl;
+    }
+
+    if (state.overlayEl) {
+      state.overlayEl.remove();
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'yt-fa-sub-overlay';
+    overlay.setAttribute('dir', 'rtl');
+    overlay.setAttribute('lang', 'fa');
+
+    const statusEl = document.createElement('div');
+    statusEl.className = 'yt-fa-sub-status';
+    statusEl.hidden = true;
+
+    const textEl = document.createElement('div');
+    textEl.className = 'yt-fa-sub-text';
+    textEl.hidden = true;
+
+    overlay.appendChild(statusEl);
+    overlay.appendChild(textEl);
+    player.appendChild(overlay);
+
+    state.overlayEl = overlay;
+    state.statusEl = statusEl;
+    state.textEl = textEl;
+    // New empty elements: force the next render to repaint the current subtitle and status
+    state.lastRenderedText = '';
+    if (state.statusText && state.enabled) {
+      statusEl.hidden = false;
+      statusEl.textContent = state.statusText;
+      statusEl.classList.toggle('yt-fa-sub-status-error', state.statusKind === 'error');
+    }
+
+    applyOverlaySettings(player);
+    return overlay;
+  }
+
+  function applyOverlaySettings(player) {
+    const targetPlayer = player || getPlayerContainer();
+    if (targetPlayer) {
+      // Only hide YouTube's native captions when our Persian overlay is actively working (not stopped on error)
+      const hideNative = Boolean(state.enabled && state.videoId && !state.hasErrorStop);
+      targetPlayer.classList.toggle('yt-fa-sub-active', hideNative);
+    }
+    if (state.overlayEl) {
+      state.overlayEl.hidden = !state.enabled;
+      state.overlayEl.dataset.size = state.fontSize || 'medium';
+      state.overlayEl.dataset.style = state.subtitleStyle || 'glass';
+    }
+    if (state.toggleBtn) {
+      state.toggleBtn.setAttribute('aria-pressed', String(state.enabled));
+      state.toggleBtn.classList.toggle('yt-fa-sub-btn-on', state.enabled);
+      state.toggleBtn.title = state.enabled ? 'زیرنویس فارسی: روشن' : 'زیرنویس فارسی: خاموش';
+    }
+  }
+
+  function ensurePlayerToggleButton() {
+    const controls = document.querySelector('.ytp-right-controls');
+    if (!controls) return;
+
+    const existing = controls.querySelector('.yt-fa-sub-toggle-btn');
+    if (existing) {
+      state.toggleBtn = existing;
+      applyOverlaySettings();
+      return;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ytp-button yt-fa-sub-toggle-btn';
+    btn.textContent = 'فا';
+    btn.setAttribute('aria-label', 'تغییر وضعیت زیرنویس فارسی');
+    btn.addEventListener('click', async () => {
+      const nextEnabled = !state.enabled;
+      state.enabled = nextEnabled;
+      state.hasErrorStop = false;
+      state.retryAfterMs = 0;
+      applyOverlaySettings();
+      await sendBackground({ type: 'SAVE_SETTINGS', settings: { enabled: nextEnabled } });
+      if (nextEnabled && state.videoId) {
+        if (state.cues.length === 0) {
+          requestCaptionsForCurrentVideo();
+        } else {
+          pumpTranslationQueue();
+        }
+      }
+    });
+
+    const ccBtn = controls.querySelector('.ytp-subtitles-button');
+    if (ccBtn && ccBtn.parentNode === controls) {
+      controls.insertBefore(btn, ccBtn);
+    } else {
+      controls.prepend(btn);
+    }
+
+    state.toggleBtn = btn;
+    applyOverlaySettings();
+  }
+
+  function getStatusSnapshot() {
+    let translatedCount = 0;
+    for (const val of state.translatedMap.values()) {
+      if (val) translatedCount++;
+    }
+    return {
+      videoId: state.videoId,
+      enabled: state.enabled,
+      trackKey: state.trackKey,
+      cuesCount: state.cues.length,
+      translatedCount,
+      inFlightCount: state.inFlightIds.size,
+      statusText: state.statusText,
+      statusKind: state.statusKind,
+      hasErrorStop: state.hasErrorStop,
+    };
+  }
+
+  function setStatus(text, kind = 'info') {
+    const nextText = text || '';
+    // Skip redundant DOM work: renderFrame may request the same status on every animation frame
+    if (
+      nextText === state.statusText &&
+      kind === state.statusKind &&
+      state.statusEl?.isConnected &&
+      state.statusEl.textContent === (state.enabled ? nextText : '')
+    ) {
+      return;
+    }
+    state.statusText = nextText;
+    state.statusKind = kind;
+    ensureOverlay();
+    if (!state.statusEl) return;
+
+    if (!state.statusText || !state.enabled) {
+      state.statusEl.hidden = true;
+      state.statusEl.textContent = '';
+      return;
+    }
+
+    state.statusEl.hidden = false;
+    state.statusEl.textContent = state.statusText;
+    state.statusEl.classList.toggle('yt-fa-sub-status-error', kind === 'error');
+  }
+
+  function setSubtitleText(text) {
+    if (!state.textEl) return;
+    if (text === state.lastRenderedText) return;
+    state.lastRenderedText = text;
+
+    if (!text) {
+      state.textEl.hidden = true;
+      state.textEl.textContent = '';
+    } else {
+      state.textEl.hidden = false;
+      state.textEl.textContent = text;
+    }
+  }
+
+  function clearVideoState() {
+    state.generation++;
+    state.trackKey = null;
+    state.cues = [];
+    state.translatedMap.clear();
+    state.inFlightIds.clear();
+    state.activeCueId = null;
+    state.hasErrorStop = false;
+    state.retryAfterMs = 0;
+    setSubtitleText('');
+    setStatus('');
+    sendBackground({ type: 'CANCEL_TAB_REQUESTS' });
+  }
+
+  function attachVideoListeners() {
+    const video = document.querySelector('video.html5-main-video') || document.querySelector('video');
+    if (!video || video === state.videoEl) return;
+
+    if (state.videoEl) {
+      state.videoEl.removeEventListener('seeked', onVideoSeeked);
+      state.videoEl.removeEventListener('play', onVideoPlay);
+    }
+
+    state.videoEl = video;
+    video.addEventListener('seeked', onVideoSeeked);
+    video.addEventListener('play', onVideoPlay);
+  }
+
+  function onVideoSeeked() {
+    if (!state.enabled || state.cues.length === 0) return;
+    const currentMs = Math.round((state.videoEl?.currentTime || 0) * 1000);
+    const activeCue = Subtitles.findCueAtTime(state.cues, currentMs);
+
+    // If jumped to an untranslated section, cancel stale prefetch and prioritize here immediately
+    if (!activeCue || !state.translatedMap.has(activeCue.id)) {
+      state.generation++;
+      state.inFlightIds.clear();
+      state.hasErrorStop = false;
+      state.retryAfterMs = 0;
+      sendBackground({ type: 'CANCEL_TAB_REQUESTS' });
+    }
+    renderFrame(true);
+    pumpTranslationQueue();
+  }
+
+  function onVideoPlay() {
+    if (state.enabled && state.cues.length > 0) {
+      pumpTranslationQueue();
+    }
+  }
+
+  async function pumpTranslationQueue() {
+    if (!state.enabled || !state.videoId || state.cues.length === 0 || state.hasErrorStop) return;
+    if (Date.now() < state.retryAfterMs) return;
+
+    // Limit to 1 concurrent Gemini request per tab to avoid rate limits and keep order predictable
+    if (state.inFlightIds.size > 0) return;
+
+    const currentMs = Math.round((state.videoEl?.currentTime || 0) * 1000);
+    const plan = Scheduler.planNextBatch({
+      cues: state.cues,
+      translatedMap: state.translatedMap,
+      inFlightIds: state.inFlightIds,
+      currentTimeMs: currentMs,
+    });
+
+    if (!plan) {
+      if (state.statusKind !== 'error') setStatus('');
+      return;
+    }
+
+    const gen = state.generation;
+    const videoId = state.videoId;
+    const trackKey = state.trackKey;
+
+    for (const item of plan.cues) {
+      state.inFlightIds.add(item.id);
+    }
+
+    if (plan.isUrgent && !state.lastRenderedText) {
+      setStatus('در حال ترجمهٔ زیرنویس فارسی...', 'info');
+    }
+
+    const res = await sendBackground({
+      type: 'TRANSLATE_BATCH',
+      videoId,
+      trackKey,
+      cues: plan.cues,
+      contextBefore: plan.contextBefore,
+    });
+
+    if (gen !== state.generation || videoId !== state.videoId) {
+      return;
+    }
+
+    for (const item of plan.cues) {
+      state.inFlightIds.delete(item.id);
+    }
+
+    if (res.aborted) {
+      return;
+    }
+
+    if (!res.ok) {
+      if (res.transient) {
+        state.retryAfterMs = Date.now() + 5000;
+        setStatus('سرویس Gemini موقتاً شلوغ است؛ تلاش مجدد تا چند ثانیه دیگر...', 'info');
+        return;
+      }
+      state.hasErrorStop = true;
+      setStatus(res.error || 'خطا در ترجمهٔ زیرنویس.', 'error');
+      return;
+    }
+
+    state.retryAfterMs = 0;
+
+    const translations = res.translations || {};
+    let receivedCount = 0;
+    for (const [idStr, faText] of Object.entries(translations)) {
+      const id = Number(idStr);
+      if (Number.isFinite(id) && typeof faText === 'string' && faText.trim()) {
+        state.translatedMap.set(id, faText.trim());
+        receivedCount++;
+      }
+    }
+
+    // Mark any cue skipped by the model as empty so we don't infinite-loop on that batch
+    for (const item of plan.cues) {
+      if (!state.translatedMap.has(item.id)) {
+        state.translatedMap.set(item.id, '');
+      }
+    }
+
+    if (receivedCount > 0 && state.statusKind !== 'error') {
+      setStatus('');
+    }
+
+    renderFrame(true);
+
+    // Continue prefetching up to the horizon
+    if (state.enabled && !state.hasErrorStop) {
+      pumpTranslationQueue();
+    }
+  }
+
+  function renderFrame(forceCheck = false) {
+    if (!state.enabled || !state.videoId || !state.videoEl) {
+      setSubtitleText('');
+      return;
+    }
+
+    const currentMs = Math.round(state.videoEl.currentTime * 1000);
+    const cue = Subtitles.findCueAtTime(state.cues, currentMs);
+
+    if (!cue) {
+      state.activeCueId = null;
+      setSubtitleText('');
+    } else {
+      state.activeCueId = cue.id;
+      const fa = state.translatedMap.get(cue.id);
+      if (typeof fa === 'string' && fa.length > 0) {
+        setSubtitleText(fa);
+        if (state.statusKind === 'info' && state.statusText) {
+          setStatus('');
+        }
+      } else {
+        setSubtitleText('');
+        if (state.inFlightIds.has(cue.id) && state.statusKind !== 'error') {
+          setStatus('در حال ترجمهٔ این بخش...', 'info');
+        }
+      }
+    }
+
+    const now = performance.now();
+    if (forceCheck || now - state.lastScheduleCheckMs > 1200) {
+      state.lastScheduleCheckMs = now;
+      if (state.cues.length > 0 && state.inFlightIds.size === 0 && !state.hasErrorStop) {
+        pumpTranslationQueue();
+      }
+    }
+  }
+
+  function startSyncLoop() {
+    if (state.rafId !== null) return;
+    const tick = () => {
+      const now = performance.now();
+      const needsDomCheck =
+        !state.videoEl?.isConnected ||
+        !state.overlayEl?.isConnected ||
+        !state.toggleBtn?.isConnected ||
+        now - state.lastDomCheckMs > 1000;
+
+      if (needsDomCheck) {
+        state.lastDomCheckMs = now;
+        attachVideoListeners();
+        ensureOverlay();
+        ensurePlayerToggleButton();
+      }
+      renderFrame(false);
+      state.rafId = requestAnimationFrame(tick);
+    };
+    state.rafId = requestAnimationFrame(tick);
+  }
+
+  function requestCaptionsForCurrentVideo() {
+    if (!state.videoId || !state.enabled) return;
+    setStatus('در حال دریافت زیرنویس انگلیسی ویدیو...', 'info');
+    window.dispatchEvent(
+      new CustomEvent(EVENT_REQUEST, {
+        detail: { videoId: state.videoId },
+      })
+    );
+  }
+
+  async function onTimedTextCaptured(event) {
+    const detail = event?.detail;
+    if (!detail || !detail.videoId || detail.videoId !== state.videoId) return;
+
+    const incomingTrackKey = `${detail.lang || 'en'}:${detail.kind || 'manual'}`;
+    // Skip duplicate re-delivery of the exact same track
+    if (state.trackKey === incomingTrackKey && state.cues.length > 0) return;
+    // Keep manual track if we already loaded it
+    if (state.trackKey && !state.trackKey.endsWith(':asr') && incomingTrackKey.endsWith(':asr')) {
+      return;
+    }
+
+    const parsedCues = Subtitles.parseCaptions(detail.body);
+    if (parsedCues.length === 0) return;
+
+    state.generation++;
+    state.inFlightIds.clear();
+    state.translatedMap.clear();
+    state.hasErrorStop = false;
+    state.retryAfterMs = 0;
+    state.trackKey = incomingTrackKey;
+    state.cues = parsedCues;
+    applyOverlaySettings();
+
+    const gen = state.generation;
+    const videoId = state.videoId;
+
+    const cacheRes = await sendBackground({
+      type: 'LOAD_CACHE',
+      videoId,
+      trackKey: incomingTrackKey,
+    });
+
+    if (gen !== state.generation || videoId !== state.videoId) return;
+
+    if (cacheRes.ok && cacheRes.translations) {
+      for (const [idStr, faText] of Object.entries(cacheRes.translations)) {
+        const id = Number(idStr);
+        if (Number.isFinite(id) && typeof faText === 'string') {
+          state.translatedMap.set(id, faText);
+        }
+      }
+    }
+
+    setStatus('');
+    renderFrame(true);
+    pumpTranslationQueue();
+  }
+
+  function onCaptionStatus(event) {
+    const detail = event?.detail;
+    if (!detail || detail.videoId !== state.videoId) return;
+    if (state.cues.length > 0) return;
+
+    if (detail.status === 'no-english-captions') {
+      setStatus('این ویدیو زیرنویس انگلیسی در یوتیوب ندارد.', 'error');
+    } else if (detail.status === 'fetch-failed') {
+      setStatus('دریافت زیرنویس انگلیسی از یوتیوب ناموفق بود. دکمه CC یوتیوب را یک‌بار خاموش و روشن کنید.', 'error');
+    } else if (detail.status === 'player-unavailable') {
+      setStatus('پلیر یوتیوب هنوز آماده نیست — صفحه را یک‌بار Refresh (F5) کنید.', 'error');
+    }
+  }
+
+  function checkNavigation() {
+    const newVideoId = getVideoIdFromUrl();
+    if (newVideoId === state.videoId) return;
+
+    clearVideoState();
+    state.videoId = newVideoId;
+    applyOverlaySettings();
+
+    if (newVideoId && state.enabled) {
+      // Short delay so YouTube finishes swapping playerResponse on SPA transition
+      setTimeout(() => {
+        if (state.videoId === newVideoId && state.cues.length === 0) {
+          requestCaptionsForCurrentVideo();
+        }
+      }, 150);
+    }
+  }
+
+  async function bootstrap() {
+    const res = await sendBackground({ type: 'GET_SETTINGS' });
+    if (res.ok && res.settings) {
+      state.enabled = Boolean(res.settings.enabled);
+      state.fontSize = res.settings.fontSize || 'medium';
+      state.subtitleStyle = res.settings.subtitleStyle || 'glass';
+    }
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (changes.enabled) {
+        state.enabled = Boolean(changes.enabled.newValue);
+        state.hasErrorStop = false;
+        state.retryAfterMs = 0;
+        applyOverlaySettings();
+        if (state.enabled && state.videoId) {
+          if (state.cues.length === 0) {
+            requestCaptionsForCurrentVideo();
+          } else {
+            pumpTranslationQueue();
+          }
+        }
+      }
+      if (changes.fontSize) {
+        state.fontSize = changes.fontSize.newValue || 'medium';
+        applyOverlaySettings();
+      }
+      if (changes.subtitleStyle) {
+        state.subtitleStyle = changes.subtitleStyle.newValue || 'glass';
+        applyOverlaySettings();
+      }
+      if (changes.apiKey || changes.model) {
+        state.hasErrorStop = false;
+        state.retryAfterMs = 0;
+        if (state.enabled && state.videoId) {
+          if (state.cues.length === 0) {
+            requestCaptionsForCurrentVideo();
+          } else {
+            // Reload cache for possibly changed model and resume
+            state.translatedMap.clear();
+            state.inFlightIds.clear();
+            state.generation++;
+            const gen = state.generation;
+            const vid = state.videoId;
+            sendBackground({ type: 'CANCEL_TAB_REQUESTS' });
+            sendBackground({
+              type: 'LOAD_CACHE',
+              videoId: vid,
+              trackKey: state.trackKey,
+            }).then((cacheRes) => {
+              if (gen !== state.generation || vid !== state.videoId) return;
+              if (cacheRes.ok && cacheRes.translations) {
+                for (const [idStr, faText] of Object.entries(cacheRes.translations)) {
+                  const id = Number(idStr);
+                  if (Number.isFinite(id) && typeof faText === 'string') {
+                    state.translatedMap.set(id, faText);
+                  }
+                }
+              }
+              setStatus('');
+              renderFrame(true);
+              pumpTranslationQueue();
+            });
+          }
+        }
+      }
+    });
+
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === 'GET_STATUS') {
+        sendResponse({ ok: true, status: getStatusSnapshot() });
+        return true;
+      }
+      if (message?.type === 'RETRY_TRANSLATION') {
+        state.hasErrorStop = false;
+        state.retryAfterMs = 0;
+        state.inFlightIds.clear();
+        applyOverlaySettings();
+        if (!state.videoId) {
+          checkNavigation();
+        }
+        if (state.videoId) {
+          if (state.cues.length === 0) {
+            requestCaptionsForCurrentVideo();
+          } else {
+            setStatus('در حال تلاش مجدد برای ترجمه...', 'info');
+            pumpTranslationQueue();
+          }
+          sendResponse({ ok: true });
+        } else {
+          sendResponse({ ok: false, error: 'این صفحه ویدیوی یوتیوب نیست.' });
+        }
+        return true;
+      }
+      return false;
+    });
+
+    window.addEventListener(EVENT_TIMEDTEXT, onTimedTextCaptured);
+    window.addEventListener(EVENT_STATUS, onCaptionStatus);
+    window.addEventListener('yt-navigate-finish', checkNavigation);
+    window.addEventListener('popstate', checkNavigation);
+
+    // Fallback check for YouTube SPA transitions that skip yt-navigate-finish
+    setInterval(checkNavigation, 1000);
+
+    checkNavigation();
+    startSyncLoop();
+  }
+
+  bootstrap();
+})();
