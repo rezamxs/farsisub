@@ -101,6 +101,14 @@
   display: none !important;
 }
 
+.yt-fa-sub-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .yt-fa-sub-status {
   padding: 5px 14px;
   border-radius: 999px;
@@ -118,6 +126,29 @@
   background: rgba(127, 29, 29, 0.92);
   border-color: rgba(248, 113, 113, 0.5);
   color: #fee2e2;
+}
+
+.yt-fa-sub-action-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.7);
+  background: #f59e0b;
+  color: #111318;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.yt-fa-sub-action-btn:hover {
+  background: #fbbf24;
+}
+
+.yt-fa-sub-action-btn[hidden] {
+  display: none !important;
 }
 
 /* YouTube player quick toggle button */

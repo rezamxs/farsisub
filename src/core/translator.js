@@ -14,6 +14,37 @@ const SYSTEM_INSTRUCTION = [
   '6. If contextBefore is provided, use it ONLY for continuity and tone; do NOT include contextBefore items in your output.',
 ].join('\n');
 
+const VIDEO_AUDIO_SYSTEM_INSTRUCTION = [
+  'You are an expert audio transcriber and English-to-Persian (Farsi) subtitle translator for YouTube videos.',
+  'Listen carefully to the spoken audio in the provided video clip and produce natural, fluent Persian subtitles with accurate timing.',
+  'Rules:',
+  '1. Break speech into concise, readable subtitle segments (roughly 2 to 5 seconds each).',
+  '2. Report startSec and endSec as numbers in seconds RELATIVE TO THE START OF THIS CLIP (starting from 0 up to the clip duration).',
+  '3. Ensure segments are ordered chronologically and do not overlap.',
+  '4. Translate naturally into spoken Persian (not robotic word-for-word). Keep common tech/brand terms clear.',
+  '5. Skip purely silent or music-only intervals with no speech. If there is no speech in the clip, return an empty segments array.',
+  '6. Output only valid JSON matching the schema, with no extra text or markdown.',
+].join('\n');
+
+const VIDEO_SEGMENTS_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    segments: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          startSec: { type: 'NUMBER' },
+          endSec: { type: 'NUMBER' },
+          fa: { type: 'STRING' },
+        },
+        required: ['startSec', 'endSec', 'fa'],
+      },
+    },
+  },
+  required: ['segments'],
+};
+
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -56,7 +87,24 @@ export function buildTranslationPrompt(cues, contextBefore = []) {
   return JSON.stringify(payload);
 }
 
-export function parseGeminiTranslationResponse(apiJson, expectedIds) {
+export function parseTimestampToSeconds(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : NaN;
+  }
+  if (typeof value !== 'string') return NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return NaN;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return parseFloat(trimmed);
+  }
+  const parts = trimmed.split(':').map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return NaN;
+}
+
+function extractGeminiJsonText(apiJson) {
   const parts = apiJson?.candidates?.[0]?.content?.parts;
   const text = Array.isArray(parts)
     ? parts
@@ -71,16 +119,20 @@ export function parseGeminiTranslationResponse(apiJson, expectedIds) {
     throw new Error(blockReason ? `پاسخی از مدل دریافت نشد (${blockReason}).` : 'پاسخ مدل خالی بود.');
   }
 
-  let parsed;
+  const cleanedJson = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
   try {
-    const cleanedJson = text
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-    parsed = JSON.parse(cleanedJson);
+    return JSON.parse(cleanedJson);
   } catch {
     throw new Error('خروجی JSON مدل معتبر نبود.');
   }
+}
+
+export function parseGeminiTranslationResponse(apiJson, expectedIds) {
+  const parsed = extractGeminiJsonText(apiJson);
 
   const list = Array.isArray(parsed?.translations) ? parsed.translations : [];
   const expectedSet = new Set(expectedIds);
@@ -95,6 +147,56 @@ export function parseGeminiTranslationResponse(apiJson, expectedIds) {
   }
 
   return result;
+}
+
+export function parseGeminiVideoSegments(apiJson, { clipStartSec = 0, clipEndSec = 60 } = {}) {
+  const parsed = extractGeminiJsonText(apiJson);
+  const rawList = Array.isArray(parsed?.segments) ? parsed.segments : [];
+  if (rawList.length === 0) return [];
+
+  const durationSec = Math.max(1, clipEndSec - clipStartSec);
+  const candidates = [];
+
+  for (const item of rawList) {
+    if (!item) continue;
+    const fa = typeof item.fa === 'string' ? item.fa.trim() : '';
+    if (!fa) continue;
+    const rawStart = parseTimestampToSeconds(item.startSec);
+    if (!Number.isFinite(rawStart)) continue;
+    const rawEndParsed = parseTimestampToSeconds(item.endSec);
+    const rawEnd = Number.isFinite(rawEndParsed) && rawEndParsed > rawStart ? rawEndParsed : rawStart + 3;
+    candidates.push({ rawStart, rawEnd, fa });
+  }
+
+  if (candidates.length === 0) return [];
+
+  // Detect whether the model returned absolute video timestamps instead of 0-based clip-relative ones
+  const sortedStarts = candidates.map((c) => c.rawStart).sort((a, b) => a - b);
+  const medianStart = sortedStarts[Math.floor(sortedStarts.length / 2)];
+  const looksAbsolute =
+    clipStartSec >= 15 && medianStart >= clipStartSec - 2 && medianStart <= clipEndSec + 5;
+  const offsetSec = looksAbsolute ? 0 : clipStartSec;
+
+  const minMs = Math.round(clipStartSec * 1000);
+  const maxMs = Math.round(clipEndSec * 1000);
+
+  const out = [];
+  for (const c of candidates) {
+    const startSec = c.rawStart + offsetSec;
+    const endSec = Math.min(c.rawEnd + offsetSec, startSec + Math.min(12, durationSec));
+    const startMs = Math.max(minMs, Math.min(maxMs - 200, Math.round(startSec * 1000)));
+    const endMs = Math.max(startMs + 350, Math.min(maxMs, Math.round(endSec * 1000)));
+    out.push({ startMs, endMs, fa: c.fa });
+  }
+
+  out.sort((a, b) => a.startMs - b.startMs);
+  for (let i = 0; i < out.length - 1; i++) {
+    if (out[i].endMs > out[i + 1].startMs) {
+      out[i].endMs = Math.max(out[i].startMs + 150, out[i + 1].startMs);
+    }
+  }
+
+  return out;
 }
 
 export function isTransientStatus(status) {
@@ -239,11 +341,11 @@ export async function listAvailableModels({ apiKey, fetchImpl = fetch, signal, t
  * Clean Translator interface so a public Backend Proxy can later replace Gemini direct calls
  * without touching content script or scheduling code.
  */
-export function buildGenerationConfig(model) {
+export function buildGenerationConfig(model, responseSchema = RESPONSE_SCHEMA) {
   const id = String(model || '').toLowerCase();
   const config = {
     responseMimeType: 'application/json',
-    responseSchema: RESPONSE_SCHEMA,
+    responseSchema,
   };
 
   // Disable or minimize thinking for low-latency subtitle translation (Gemini 3/4 default is medium/high)
@@ -325,6 +427,57 @@ export function createGeminiTranslator({
         data,
         cues.map((c) => c.id)
       );
+    },
+
+    async transcribeVideoChunk({ videoId, startSec, endSec, contextBefore = [], signal }) {
+      const cleanId = String(videoId || '').trim();
+      if (!/^[a-zA-Z0-9_-]{6,20}$/.test(cleanId)) {
+        throw new Error('شناسهٔ ویدیوی یوتیوب نامعتبر است.');
+      }
+      const clipStartSec = Math.max(0, Math.floor(Number(startSec) || 0));
+      const clipEndSec = Math.max(clipStartSec + 5, Math.ceil(Number(endSec) || clipStartSec + 45));
+      const clipDurationSec = clipEndSec - clipStartSec;
+
+      const contextHint = Array.isArray(contextBefore) && contextBefore.length > 0
+        ? `\nPrevious Persian subtitle lines for tone/continuity only (do not repeat them):\n${contextBefore.join('\n')}`
+        : '';
+
+      const promptText =
+        `Transcribe and translate the spoken audio of this YouTube clip into natural Persian subtitles.\n` +
+        `This clip covers ${clipStartSec}s to ${clipEndSec}s of the video (duration: ${clipDurationSec} seconds).\n` +
+        `Report startSec and endSec as seconds RELATIVE TO THE START OF THIS CLIP (between 0 and ${clipDurationSec}).` +
+        contextHint;
+
+      const body = {
+        systemInstruction: {
+          parts: [{ text: VIDEO_AUDIO_SYSTEM_INSTRUCTION }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                fileData: {
+                  fileUri: `https://www.youtube.com/watch?v=${cleanId}`,
+                  mimeType: 'video/*',
+                },
+                videoMetadata: {
+                  startOffset: `${clipStartSec}s`,
+                  endOffset: `${clipEndSec}s`,
+                  fps: 0.2,
+                },
+              },
+              {
+                text: promptText,
+              },
+            ],
+          },
+        ],
+        generationConfig: buildGenerationConfig(safeModel, VIDEO_SEGMENTS_SCHEMA),
+      };
+
+      const data = await callGenerateContent(body, signal);
+      return parseGeminiVideoSegments(data, { clipStartSec, clipEndSec });
     },
 
     async testConnection(signal) {

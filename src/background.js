@@ -204,6 +204,57 @@ async function handleMessage(message, sender) {
       return { ok: true, translations, model: settings.model };
     }
 
+    case 'LOAD_AUDIO_CACHE': {
+      const settings = await getSettings();
+      const key = makeCacheKey(message.videoId, 'ai-audio', settings.model);
+      const chunks = await getCachedTranslations(key);
+      return { ok: true, chunks, model: settings.model };
+    }
+
+    case 'TRANSCRIBE_VIDEO_CHUNK': {
+      const settings = await getSettings();
+      const translator = createGeminiTranslator({
+        apiKey: settings.apiKey,
+        model: settings.model,
+        timeoutMs: 65000,
+      });
+
+      const controller = new AbortController();
+      const tabId = sender?.tab?.id;
+      registerController(tabId, controller);
+
+      try {
+        const segments = await runWithRetry(
+          () =>
+            translator.transcribeVideoChunk({
+              videoId: message.videoId,
+              startSec: message.startSec,
+              endSec: message.endSec,
+              contextBefore: message.contextBefore || [],
+              signal: controller.signal,
+            }),
+          controller.signal,
+          [1500]
+        );
+
+        const key = makeCacheKey(message.videoId, 'ai-audio', translator.model);
+        await mergeCachedTranslations(key, { [String(message.chunkIndex)]: segments });
+
+        return { ok: true, chunkIndex: message.chunkIndex, segments, model: translator.model };
+      } catch (err) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) {
+          return { ok: false, aborted: true };
+        }
+        return {
+          ok: false,
+          transient: isTransientStatus(err?.status),
+          error: err?.message || 'خطا در تولید زیرنویس از صدای ویدیو.',
+        };
+      } finally {
+        unregisterController(tabId, controller);
+      }
+    }
+
     case 'CANCEL_TAB_REQUESTS': {
       cancelTabRequests(sender?.tab?.id);
       return { ok: true };
@@ -263,6 +314,20 @@ async function handleMessage(message, sender) {
       if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
       try {
         const res = await chrome.tabs.sendMessage(activeTab.id, { type: 'RETRY_TRANSLATION' });
+        return res || { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: 'صفحهٔ یوتیوب متصل نیست. یک‌بار روی صفحهٔ یوتیوب Refresh (F5) بزنید.',
+        };
+      }
+    }
+
+    case 'START_AUDIO_MODE_ACTIVE_TAB': {
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
+      try {
+        const res = await chrome.tabs.sendMessage(activeTab.id, { type: 'START_AUDIO_MODE' });
         return res || { ok: true };
       } catch {
         return {

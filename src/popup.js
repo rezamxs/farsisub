@@ -20,6 +20,7 @@ const statusDot = document.getElementById('statusDot');
 const videoStatusHeadline = document.getElementById('videoStatusHeadline');
 const videoStatusDetail = document.getElementById('videoStatusDetail');
 const progressBar = document.getElementById('progressBar');
+const audioModeBtn = document.getElementById('audioModeBtn');
 const retryVideoBtn = document.getElementById('retryVideoBtn');
 const previewFrame = document.getElementById('previewFrame');
 const sizeButtons = Array.from(document.querySelectorAll('.seg-btn'));
@@ -145,6 +146,7 @@ async function refreshVideoStatus() {
     videoStatusHeadline.textContent = 'ویدیوی یوتیوب فعالی متصل نیست';
     videoStatusDetail.textContent = 'اگر ویدیو باز است، صفحه را یک‌بار F5 بزنید.';
     progressBar.style.width = '0%';
+    audioModeBtn.hidden = true;
     return;
   }
 
@@ -154,8 +156,11 @@ async function refreshVideoStatus() {
     videoStatusHeadline.textContent = 'در صفحهٔ ویدیو نیستید';
     videoStatusDetail.textContent = 'یک ویدیوی انگلیسی در یوتیوب باز کنید.';
     progressBar.style.width = '0%';
+    audioModeBtn.hidden = true;
     return;
   }
+
+  audioModeBtn.hidden = !(s.noCaptionsAvailable && s.mode !== 'ai-audio');
 
   if (!s.enabled) {
     statusDot.className = 'status-dot idle';
@@ -165,13 +170,39 @@ async function refreshVideoStatus() {
     return;
   }
 
-  const pct = s.cuesCount > 0 ? Math.min(100, Math.round((s.translatedCount / s.cuesCount) * 100)) : 0;
+  const pct =
+    s.mode === 'ai-audio' && s.totalAudioChunks > 0
+      ? Math.min(100, Math.round((s.audioChunksDone / s.totalAudioChunks) * 100))
+      : s.cuesCount > 0
+        ? Math.min(100, Math.round((s.translatedCount / s.cuesCount) * 100))
+        : 0;
   progressBar.style.width = `${pct}%`;
 
   if (s.hasErrorStop || s.statusKind === 'error') {
     statusDot.className = 'status-dot error';
     videoStatusHeadline.textContent = 'نیاز به بررسی';
     videoStatusDetail.textContent = s.statusText || 'خطا در ترجمهٔ این ویدیو.';
+    return;
+  }
+
+  if (s.mode === 'ai-audio') {
+    const working = s.inFlightCount > 0;
+    statusDot.className = `status-dot ${working ? 'working' : 'ready'}`;
+    videoStatusHeadline.textContent = working
+      ? `ساخت از صدا (${s.translatedCount} خط آماده)`
+      : `آماده از صدا (${s.translatedCount} خط)`;
+    videoStatusDetail.textContent =
+      s.statusText ||
+      (s.totalAudioChunks > 0
+        ? `حالت شنیداری Gemini — ${s.audioChunksDone} از ${s.totalAudioChunks} بخش پردازش شد`
+        : 'حالت شنیداری Gemini فعال است');
+    return;
+  }
+
+  if (s.noCaptionsAvailable) {
+    statusDot.className = 'status-dot idle';
+    videoStatusHeadline.textContent = 'زیرنویس انگلیسی ندارد';
+    videoStatusDetail.textContent = 'برای ساخت زیرنویس از صدای ویدیو روی «تولید از صدا» بزنید.';
     return;
   }
 
@@ -220,6 +251,24 @@ modelSelect.addEventListener('change', async () => {
     if (res.ok) {
       showFeedback(`مدل روی «${modelSelect.value}» ذخیره شد.`, 'ok');
     }
+  }
+});
+
+audioModeBtn.addEventListener('click', async () => {
+  audioModeBtn.disabled = true;
+  const granted = await ensureHostPermission();
+  if (!granted) {
+    audioModeBtn.disabled = false;
+    showFeedback('برای ساخت زیرنویس از صدا، دسترسی سرویس Gemini باید تأیید شود.', 'error');
+    return;
+  }
+  const res = await sendBg({ type: 'START_AUDIO_MODE_ACTIVE_TAB' });
+  audioModeBtn.disabled = false;
+  if (res.ok) {
+    showFeedback('ساخت زیرنویس فارسی از صدای ویدیو با Gemini شروع شد.', 'ok');
+    setTimeout(refreshVideoStatus, 600);
+  } else {
+    showFeedback(res.error || 'شروع حالت شنیداری ناموفق بود.', 'error');
   }
 });
 

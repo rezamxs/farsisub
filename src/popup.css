@@ -105,6 +105,30 @@ body {
   gap: 8px;
 }
 
+.live-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.btn-chip:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-chip[hidden] {
+  display: none !important;
+}
+
 .live-indicator {
   display: flex;
   align-items: center;

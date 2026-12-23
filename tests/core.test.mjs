@@ -14,6 +14,8 @@ import {
   isTransientStatus,
   listAvailableModels,
   parseGeminiTranslationResponse,
+  parseGeminiVideoSegments,
+  parseTimestampToSeconds,
   sanitizeModelName,
   formatGeminiHttpError,
 } from '../src/core/translator.js';
@@ -382,6 +384,123 @@ test('parseGeminiTranslationResponse ignores thinking parts before JSON output',
     ],
   };
   assert.deepEqual(parseGeminiTranslationResponse(apiJson, [0]), { 0: 'سلام دنیا' });
+});
+
+test('parseTimestampToSeconds handles numbers, decimals, MM:SS, and HH:MM:SS', () => {
+  assert.equal(parseTimestampToSeconds(12.5), 12.5);
+  assert.equal(parseTimestampToSeconds('01:15'), 75);
+  assert.equal(parseTimestampToSeconds('01:02:03.5'), 3723.5);
+  assert.ok(Number.isNaN(parseTimestampToSeconds(-5)));
+  assert.ok(Number.isNaN(parseTimestampToSeconds('bad')));
+});
+
+test('parseGeminiVideoSegments shifts relative offsets, detects absolute offsets, and prevents overlaps', () => {
+  const relJson = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                segments: [
+                  { startSec: 2, endSec: 6.5, fa: 'سلام به همه' },
+                  { startSec: 6, endSec: 9, fa: 'بیایید شروع کنیم' },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const relOut = parseGeminiVideoSegments(relJson, { clipStartSec: 45, clipEndSec: 90 });
+  assert.equal(relOut.length, 2);
+  assert.equal(relOut[0].startMs, 47000);
+  assert.equal(relOut[0].endMs, 51000); // clamped to next startMs
+  assert.equal(relOut[1].startMs, 51000);
+  assert.equal(relOut[1].endMs, 54000);
+
+  // If the model ignored relative instruction and returned absolute timestamps (47s, 52s), keep them absolute
+  const absJson = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                segments: [
+                  { startSec: 47, endSec: 50, fa: 'بخش اول' },
+                  { startSec: 52, endSec: 56, fa: 'بخش دوم' },
+                ],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const absOut = parseGeminiVideoSegments(absJson, { clipStartSec: 45, clipEndSec: 90 });
+  assert.equal(absOut[0].startMs, 47000);
+  assert.equal(absOut[1].startMs, 52000);
+});
+
+test('transcribeVideoChunk sends YouTube fileUri with videoMetadata clipping and low fps', async () => {
+  let capturedBody = null;
+  const mockFetch = async (_url, options) => {
+    capturedBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      segments: [{ startSec: 1.5, endSec: 4.5, fa: 'تست صدای ویدیو' }],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        };
+      },
+    };
+  };
+
+  const translator = createGeminiTranslator({
+    apiKey: 'AIza-test',
+    model: 'gemini-3.6-flash',
+    fetchImpl: mockFetch,
+  });
+
+  const segments = await translator.transcribeVideoChunk({
+    videoId: 'TeinGOyKQGQ',
+    startSec: 0,
+    endSec: 45,
+  });
+
+  assert.equal(
+    capturedBody.contents[0].parts[0].fileData.fileUri,
+    'https://www.youtube.com/watch?v=TeinGOyKQGQ'
+  );
+  assert.deepEqual(capturedBody.contents[0].parts[0].videoMetadata, {
+    startOffset: '0s',
+    endOffset: '45s',
+    fps: 0.2,
+  });
+  assert.equal(capturedBody.generationConfig.responseMimeType, 'application/json');
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].startMs, 1500);
+  assert.equal(segments[0].fa, 'تست صدای ویدیو');
+
+  await assert.rejects(
+    () => translator.transcribeVideoChunk({ videoId: 'bad/../../id', startSec: 0, endSec: 45 }),
+    /نامعتبر/
+  );
 });
 
 test('listAvailableModels filters generateContent Gemini text models and prioritizes stable Flash over preview', async () => {
