@@ -40,6 +40,7 @@
           <span id="videoStatusHeadline" class="live-title">در حال بررسی تب یوتیوب...</span>
         </div>
         <div class="live-actions">
+          <button id="startVideoBtn" type="button" class="btn-chip" hidden>شروع ترجمه</button>
           <button id="audioModeBtn" type="button" class="btn-chip" hidden>تولید از صدا</button>
           <button id="retryVideoBtn" type="button" class="btn-inline">تلاش مجدد</button>
         </div>
@@ -48,6 +49,16 @@
         <div id="progressBar" class="progress-fill" style="width: 0%"></div>
       </div>
       <p id="videoStatusDetail" class="live-detail"></p>
+      <div class="auto-row">
+        <div>
+          <span class="auto-label">ترجمهٔ خودکار ویدیوها</span>
+          <span class="auto-hint">وقتی خاموش است فقط با کلیک روی «فا» یا «شروع ترجمه» کار می‌کند</span>
+        </div>
+        <label class="switch switch-sm" title="ترجمهٔ خودکار هنگام باز کردن هر ویدیو">
+          <input id="autoTranslateToggle" type="checkbox" />
+          <span class="slider"></span>
+        </label>
+      </div>
     </section>
 
     <section class="preview-stage" aria-label="پیش‌نمایش ظاهر زیرنویس">
@@ -132,7 +143,7 @@
       <span id="cacheInfo">حافظهٔ نهان: ...</span>
       <div class="footer-actions">
         <button id="clearCacheBtn" type="button" class="btn-inline">پاک‌کردن کش</button>
-        <span class="version-tag" dir="ltr">v1.1.0</span>
+        <span class="version-tag" dir="ltr">v1.2.0</span>
       </div>
     </footer>
   </main>

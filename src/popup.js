@@ -6,6 +6,7 @@ const DEFAULT_PRESETS = [
 ];
 
 const enabledToggle = document.getElementById('enabledToggle');
+const autoTranslateToggle = document.getElementById('autoTranslateToggle');
 const apiKeyInput = document.getElementById('apiKeyInput');
 const toggleKeyVisibility = document.getElementById('toggleKeyVisibility');
 const modelSelect = document.getElementById('modelSelect');
@@ -20,6 +21,7 @@ const statusDot = document.getElementById('statusDot');
 const videoStatusHeadline = document.getElementById('videoStatusHeadline');
 const videoStatusDetail = document.getElementById('videoStatusDetail');
 const progressBar = document.getElementById('progressBar');
+const startVideoBtn = document.getElementById('startVideoBtn');
 const audioModeBtn = document.getElementById('audioModeBtn');
 const retryVideoBtn = document.getElementById('retryVideoBtn');
 const previewFrame = document.getElementById('previewFrame');
@@ -146,6 +148,7 @@ async function refreshVideoStatus() {
     videoStatusHeadline.textContent = 'ویدیوی یوتیوب فعالی متصل نیست';
     videoStatusDetail.textContent = 'اگر ویدیو باز است، صفحه را یک‌بار F5 بزنید.';
     progressBar.style.width = '0%';
+    startVideoBtn.hidden = true;
     audioModeBtn.hidden = true;
     return;
   }
@@ -156,19 +159,33 @@ async function refreshVideoStatus() {
     videoStatusHeadline.textContent = 'در صفحهٔ ویدیو نیستید';
     videoStatusDetail.textContent = 'یک ویدیوی انگلیسی در یوتیوب باز کنید.';
     progressBar.style.width = '0%';
+    startVideoBtn.hidden = true;
     audioModeBtn.hidden = true;
     return;
   }
 
-  audioModeBtn.hidden = !(s.noCaptionsAvailable && s.mode !== 'ai-audio');
-
   if (!s.enabled) {
     statusDot.className = 'status-dot idle';
-    videoStatusHeadline.textContent = 'زیرنویس فارسی خاموش است';
+    videoStatusHeadline.textContent = 'افزونه خاموش است';
     videoStatusDetail.textContent = `شناسهٔ ویدیو: ${s.videoId}`;
     progressBar.style.width = '0%';
+    startVideoBtn.hidden = true;
+    audioModeBtn.hidden = true;
     return;
   }
+
+  if (!s.activatedForVideo) {
+    statusDot.className = 'status-dot idle';
+    videoStatusHeadline.textContent = 'آماده (حالت دستی)';
+    videoStatusDetail.textContent = 'برای ترجمهٔ این ویدیو روی «شروع ترجمه» یا دکمهٔ «فا» در پلیر بزنید.';
+    progressBar.style.width = '0%';
+    startVideoBtn.hidden = false;
+    audioModeBtn.hidden = true;
+    return;
+  }
+
+  startVideoBtn.hidden = true;
+  audioModeBtn.hidden = !(s.noCaptionsAvailable && s.mode !== 'ai-audio');
 
   const pct =
     s.mode === 'ai-audio' && s.totalAudioChunks > 0
@@ -225,6 +242,7 @@ async function loadState() {
   const res = await sendBg({ type: 'GET_SETTINGS' });
   if (res.ok && res.settings) {
     enabledToggle.checked = Boolean(res.settings.enabled);
+    autoTranslateToggle.checked = Boolean(res.settings.autoTranslate);
     apiKeyInput.value = res.settings.apiKey || '';
     setFontSizeUI(res.settings.fontSize || 'medium');
     setSubtitleStyleUI(res.settings.subtitleStyle || 'glass');
@@ -251,6 +269,40 @@ modelSelect.addEventListener('change', async () => {
     if (res.ok) {
       showFeedback(`مدل روی «${modelSelect.value}» ذخیره شد.`, 'ok');
     }
+  }
+});
+
+autoTranslateToggle.addEventListener('change', async () => {
+  const res = await sendBg({
+    type: 'SAVE_SETTINGS',
+    settings: { autoTranslate: autoTranslateToggle.checked },
+  });
+  if (res.ok) {
+    showFeedback(
+      autoTranslateToggle.checked
+        ? 'ترجمهٔ خودکار ویدیوها روشن شد.'
+        : 'حالت دستی فعال شد؛ فقط وقتی روی «فا» یا «شروع ترجمه» بزنید ترجمه می‌شود.',
+      'ok'
+    );
+    setTimeout(refreshVideoStatus, 300);
+  }
+});
+
+startVideoBtn.addEventListener('click', async () => {
+  startVideoBtn.disabled = true;
+  const granted = await ensureHostPermission();
+  if (!granted) {
+    startVideoBtn.disabled = false;
+    showFeedback('برای ترجمه، دسترسی سرویس Gemini باید تأیید شود.', 'error');
+    return;
+  }
+  const res = await sendBg({ type: 'START_VIDEO_ACTIVE_TAB' });
+  startVideoBtn.disabled = false;
+  if (res.ok) {
+    showFeedback('ترجمهٔ این ویدیو شروع شد.', 'ok');
+    setTimeout(refreshVideoStatus, 500);
+  } else {
+    showFeedback(res.error || 'شروع ترجمه روی تب یوتیوب ناموفق بود.', 'error');
   }
 });
 

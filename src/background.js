@@ -17,6 +17,7 @@ const DEFAULT_SETTINGS = {
   apiKey: '',
   model: DEFAULT_MODEL,
   enabled: true,
+  autoTranslate: false,
   fontSize: 'medium',
   subtitleStyle: 'glass',
   cachedModels: [],
@@ -38,6 +39,7 @@ async function saveSettings(partial) {
   if (typeof partial.apiKey === 'string') next.apiKey = partial.apiKey.trim();
   if (typeof partial.model === 'string') next.model = sanitizeModelName(partial.model);
   if (typeof partial.enabled === 'boolean') next.enabled = partial.enabled;
+  if (typeof partial.autoTranslate === 'boolean') next.autoTranslate = partial.autoTranslate;
   if (partial.fontSize === 'small' || partial.fontSize === 'medium' || partial.fontSize === 'large') {
     next.fontSize = partial.fontSize;
   }
@@ -314,6 +316,20 @@ async function handleMessage(message, sender) {
       if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
       try {
         const res = await chrome.tabs.sendMessage(activeTab.id, { type: 'RETRY_TRANSLATION' });
+        return res || { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: 'صفحهٔ یوتیوب متصل نیست. یک‌بار روی صفحهٔ یوتیوب Refresh (F5) بزنید.',
+        };
+      }
+    }
+
+    case 'START_VIDEO_ACTIVE_TAB': {
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
+      try {
+        const res = await chrome.tabs.sendMessage(activeTab.id, { type: 'START_VIDEO_TRANSLATION' });
         return res || { ok: true };
       } catch {
         return {

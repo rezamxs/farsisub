@@ -197,6 +197,43 @@ body {
   display: none;
 }
 
+.auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+}
+
+.auto-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.auto-hint {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.switch-sm {
+  width: 36px;
+  height: 20px;
+}
+
+.switch-sm .slider::before {
+  width: 14px;
+  height: 14px;
+}
+
+.switch-sm input:checked + .slider::before {
+  transform: translateX(-16px);
+}
+
 /* Cinema subtitle preview */
 .preview-stage {
   display: flex;
