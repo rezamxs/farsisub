@@ -1,5 +1,9 @@
 ﻿# فارسی‌ساب (FarsiSub)
 
+[![CI](https://github.com/rezamxs/farsisub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/farsisub/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rezamxs/farsisub?sort=semver)](https://github.com/rezamxs/farsisub/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 افزونهٔ Chrome و Firefox که زیرنویس انگلیسی ویدیوهای یوتیوب را با Gemini به فارسی ترجمه می‌کند و هم‌زمان با صدای ویدیو نشان می‌دهد.
 
 <p dir="ltr"><em>FarsiSub translates English YouTube captions into natural Persian with the Gemini API and shows them in sync with the video — for Chrome, Edge, Brave, and Firefox.</em></p>
