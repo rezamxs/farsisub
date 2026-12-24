@@ -8,6 +8,10 @@
 
 <p dir="ltr"><em>FarsiSub translates English YouTube captions into natural Persian with the Gemini API and shows them in sync with the video — for Chrome, Edge, Brave, and Firefox.</em></p>
 
+![زیرنویس فارسی در سه حالت شیشه‌ای، تیره و بدون کادر همراه با پنل تنظیمات فارسی‌ساب](docs/images/subtitle-styles.gif)
+
+*در این پخش‌کنندهٔ آزمایشی، یک زیرنویس نمونه را با سه پس‌زمینهٔ شیشه‌ای، تیره و بدون کادر می‌بینید.*
+
 ## چه کار می‌کند
 
 - زیرنویس انگلیسی خود یوتیوب (دستی یا خودکار) را می‌گیرد و تکه‌های به‌هم‌ریخته‌اش را به جمله‌های خوانا تبدیل می‌کند.
