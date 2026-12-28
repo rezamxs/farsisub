@@ -13,7 +13,7 @@
 
 </div>
 
-[English guide](#english) · [راهنمای فارسی](#persian) · [Download v1.2.0](https://github.com/rezamxs/farsisub/releases/tag/v1.2.0)
+[English guide](#english) · [راهنمای فارسی](#persian) · [Download v1.2.1](https://github.com/rezamxs/farsisub/releases/tag/v1.2.1)
 
 ![زیرنویس فارسی در سه حالت شیشه‌ای، تیره و بدون کادر همراه با پنل تنظیمات فارسی‌ساب](docs/images/subtitle-styles.gif)
 
@@ -24,8 +24,8 @@
 <a id="english"></a>
 ## English guide
 
-- **Chrome, Edge or Brave** — Extract the [Chromium ZIP](https://github.com/rezamxs/farsisub/releases/download/v1.2.0/farsisub-v1.2.0-chrome.zip). In the extensions page, enable Developer mode, select **Load unpacked** and choose the folder containing `manifest.json`.
-- **Firefox** — Choose the [Firefox XPI](https://github.com/rezamxs/farsisub/releases/download/v1.2.0/farsisub-v1.2.0-firefox.xpi) under **Load Temporary Add-on** at `about:debugging#/runtime/this-firefox`. Repeat after restarting Firefox.
+- **Chrome, Edge or Brave** — Extract the [Chromium ZIP](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-chrome.zip). In the extensions page, enable Developer mode, select **Load unpacked** and choose the folder containing `manifest.json`.
+- **Firefox** — Choose the [Firefox XPI](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-firefox.xpi) under **Load Temporary Add-on** at `about:debugging#/runtime/this-firefox`. Repeat after restarting Firefox.
 
 In the extension popup, enter a [Gemini API key](https://aistudio.google.com/apikey), test the connection and reload any open YouTube video. Click **فا** to start.
 
@@ -67,15 +67,15 @@ Caption mode sends English text and preceding context to Gemini. If you choose a
 
 ### کروم، اج و بریو (Chrome / Edge / Brave)
 
-1. از بخش [Releases](https://github.com/rezamxs/farsisub/releases) فایل `farsisub-v1.2.0-chrome.zip` را دانلود و از حالت فشرده خارج کنید (یا مخزن را `clone` کنید).
+1. از بخش [Releases](https://github.com/rezamxs/farsisub/releases) فایل `farsisub-v1.2.1-chrome.zip` را دانلود و از حالت فشرده خارج کنید (یا مخزن را `clone` کنید).
 2. به `chrome://extensions` بروید و **Developer mode** را روشن کنید.
 3. **Load unpacked** را بزنید و پوشهٔ حاوی `manifest.json` را انتخاب کنید.
 
 ### فایرفاکس (Firefox 128+)
 
-1. از بخش [Releases](https://github.com/rezamxs/farsisub/releases) فایل `farsisub-v1.2.0-firefox.xpi` را دانلود کنید.
+1. از بخش [Releases](https://github.com/rezamxs/farsisub/releases) فایل `farsisub-v1.2.1-firefox.xpi` را دانلود کنید.
 2. در فایرفاکس وارد `about:debugging#/runtime/this-firefox` شوید.
-3. روی **Load Temporary Add-on...** بزنید و فایل `farsisub-v1.2.0-firefox.xpi` را انتخاب کنید.
+3. روی **Load Temporary Add-on...** بزنید و فایل `farsisub-v1.2.1-firefox.xpi` را انتخاب کنید.
    - این روش موقت است و بعد از راه‌اندازی دوبارهٔ مرورگر باید تکرار شود.
 
 ### راه‌اندازی اولیه

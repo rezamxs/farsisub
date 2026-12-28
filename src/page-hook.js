@@ -27,7 +27,23 @@
 
   // Keep the latest intercepted English caption body per videoId (capped to 10 videos)
   const interceptedCache = new Map();
+  let activeRequestedVideoId = null;
   const originalFetch = window.fetch.bind(window);
+
+  function getCurrentUrlVideoId() {
+    try {
+      const url = new URL(window.location.href);
+      if (url.pathname === '/watch') return url.searchParams.get('v') || null;
+      if (url.pathname.startsWith('/shorts/')) return url.pathname.split('/')[2] || null;
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function isRequestStillCurrent(videoId) {
+    return activeRequestedVideoId === videoId && getCurrentUrlVideoId() === videoId;
+  }
 
   function isEnglishLang(lang) {
     if (!lang) return false;
@@ -71,7 +87,9 @@
                 storeAndEmit({ ...info, tlang: '' }, cleanBody);
               }
             })
-            .catch(() => {})
+            .catch((err) => {
+              console.warn('[FarsiSub] Failed to refetch unsigned English track:', err);
+            })
             .finally(() => {
               setTimeout(() => refetchedVideos.delete(info.videoId), 5000);
             });
@@ -231,7 +249,8 @@
     }
   }
 
-  function nudgePlayerToFetchEnglish(track) {
+  function nudgePlayerToFetchEnglish(track, videoId) {
+    if (!isRequestStillCurrent(videoId)) return;
     const player = document.getElementById('movie_player');
     if (!player) return;
 
@@ -252,16 +271,21 @@
         if (isPressed) {
           ccBtn.click();
           setTimeout(() => {
+            if (!isRequestStillCurrent(videoId)) return;
             try {
               ccBtn.click();
-              setTimeout(() => selectTrackOnPlayer(player, track), 200);
+              setTimeout(() => {
+                if (isRequestStillCurrent(videoId)) selectTrackOnPlayer(player, track);
+              }, 200);
             } catch {
               // Ignore
             }
           }, 220);
         } else {
           ccBtn.click();
-          setTimeout(() => selectTrackOnPlayer(player, track), 250);
+          setTimeout(() => {
+            if (isRequestStillCurrent(videoId)) selectTrackOnPlayer(player, track);
+          }, 250);
         }
       }
     } catch {
@@ -271,6 +295,7 @@
 
   async function handleCaptionRequest(videoId) {
     if (!videoId) return;
+    activeRequestedVideoId = videoId;
 
     const cached = interceptedCache.get(videoId);
     if (cached) {
@@ -282,8 +307,11 @@
     let playerResponse = getPlayerResponse(videoId);
     for (let attempt = 0; !playerResponse && attempt < 10; attempt++) {
       await new Promise((r) => setTimeout(r, 250));
+      if (!isRequestStillCurrent(videoId)) return;
       playerResponse = getPlayerResponse(videoId);
     }
+
+    if (!isRequestStillCurrent(videoId)) return;
 
     const cachedAfterWait = interceptedCache.get(videoId);
     if (cachedAfterWait) {
@@ -332,21 +360,26 @@
     if (playerEl?.classList?.contains('ad-showing')) {
       for (let i = 0; i < 40 && playerEl.classList.contains('ad-showing'); i++) {
         await new Promise((r) => setTimeout(r, 500));
+        if (!isRequestStillCurrent(videoId)) return;
         if (interceptedCache.has(videoId)) return;
       }
     }
 
+    if (!isRequestStillCurrent(videoId)) return;
+
     // Attempt 2: ask YouTube's own player to load the English track so it attaches its signed PO token
-    nudgePlayerToFetchEnglish(track);
+    nudgePlayerToFetchEnglish(track, videoId);
 
     // Wait up to 4.5 seconds for the fetch/XHR hook to capture the player's request
     for (let i = 0; i < 18; i++) {
       await new Promise((r) => setTimeout(r, 250));
+      if (!isRequestStillCurrent(videoId)) return;
       if (interceptedCache.has(videoId)) {
         return;
       }
     }
 
+    if (!isRequestStillCurrent(videoId)) return;
     emitEvent(EVENT_STATUS, { videoId, status: 'fetch-failed' });
   }
 

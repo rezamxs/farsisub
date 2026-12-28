@@ -171,6 +171,23 @@ test('parseJson3 clamps overlapping manual cues and deduplicates repeats', () =>
   assert.equal(cues[1].endMs, 5000);
 });
 
+test('parseJson3 merges identical-startMs cues and keeps strict non-overlap invariant', () => {
+  const json3 = {
+    events: [
+      { tStartMs: 1000, dDurationMs: 2000, segs: [{ utf8: 'Speaker A' }] },
+      { tStartMs: 1000, dDurationMs: 2500, segs: [{ utf8: 'Speaker B' }] },
+      { tStartMs: 1050, dDurationMs: 1500, segs: [{ utf8: 'Next line' }] },
+    ],
+  };
+  const cues = Subtitles.parseJson3(json3);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].text, 'Speaker A Speaker B');
+  assert.equal(cues[0].startMs, 1000);
+  assert.equal(cues[0].endMs, 1050);
+  assert.equal(cues[1].startMs, 1050);
+  assert.ok(cues[0].endMs <= cues[1].startMs);
+});
+
 test('parseXml parses YouTube XML captions and decodes HTML entities', () => {
   const xml = `
     <transcript>
@@ -377,13 +394,13 @@ test('parseGeminiTranslationResponse ignores thinking parts before JSON output',
         content: {
           parts: [
             { thought: true, text: 'Let me translate this carefully...' },
-            { text: JSON.stringify({ translations: [{ id: 0, fa: 'سلام دنیا' }] }) },
+            { text: JSON.stringify({ translations: [{ id: 0, fa: 'سلام دنیا' }, { id: '2', fa: 'خط دوم' }] }) },
           ],
         },
       },
     ],
   };
-  assert.deepEqual(parseGeminiTranslationResponse(apiJson, [0]), { 0: 'سلام دنیا' });
+  assert.deepEqual(parseGeminiTranslationResponse(apiJson, [0, 2]), { 0: 'سلام دنیا', 2: 'خط دوم' });
 });
 
 test('parseTimestampToSeconds handles numbers, decimals, MM:SS, and HH:MM:SS', () => {
@@ -442,6 +459,27 @@ test('parseGeminiVideoSegments shifts relative offsets, detects absolute offsets
   const absOut = parseGeminiVideoSegments(absJson, { clipStartSec: 45, clipEndSec: 90 });
   assert.equal(absOut[0].startMs, 47000);
   assert.equal(absOut[1].startMs, 52000);
+
+  // Late relative timestamps (43s..44.5s inside 45s..90s chunk) must stay relative (+45s -> 88s..89.5s)
+  const lateRelJson = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                segments: [{ startSec: 43, endSec: 44.5, fa: 'جملهٔ آخر بازه' }],
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const lateRelOut = parseGeminiVideoSegments(lateRelJson, { clipStartSec: 45, clipEndSec: 90 });
+  assert.equal(lateRelOut.length, 1);
+  assert.equal(lateRelOut[0].startMs, 88000);
+  assert.equal(lateRelOut[0].endMs, 89500);
 });
 
 test('transcribeVideoChunk sends YouTube fileUri with videoMetadata clipping and low fps', async () => {

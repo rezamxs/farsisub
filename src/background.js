@@ -25,6 +25,8 @@ const DEFAULT_SETTINGS = {
 
 // Track active AbortControllers per tab so seeks cancel stale API calls promptly
 const activeControllers = new Map();
+// Incremented on CLEAR_CACHE so in-flight requests do not repopulate cleared cache
+let cacheEpoch = 0;
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
@@ -214,6 +216,11 @@ async function handleMessage(message, sender) {
     }
 
     case 'TRANSCRIBE_VIDEO_CHUNK': {
+      const chunkIndex = Number(message.chunkIndex);
+      if (!Number.isInteger(chunkIndex) || chunkIndex < 0) {
+        return { ok: false, error: 'شمارهٔ بخش ویدیو نامعتبر است.' };
+      }
+
       const settings = await getSettings();
       const translator = createGeminiTranslator({
         apiKey: settings.apiKey,
@@ -223,6 +230,7 @@ async function handleMessage(message, sender) {
 
       const controller = new AbortController();
       const tabId = sender?.tab?.id;
+      const epoch = cacheEpoch;
       registerController(tabId, controller);
 
       try {
@@ -239,10 +247,12 @@ async function handleMessage(message, sender) {
           [1500]
         );
 
-        const key = makeCacheKey(message.videoId, 'ai-audio', translator.model);
-        await mergeCachedTranslations(key, { [String(message.chunkIndex)]: segments });
+        if (epoch === cacheEpoch) {
+          const key = makeCacheKey(message.videoId, 'ai-audio', translator.model);
+          await mergeCachedTranslations(key, { [String(chunkIndex)]: segments });
+        }
 
-        return { ok: true, chunkIndex: message.chunkIndex, segments, model: translator.model };
+        return { ok: true, chunkIndex, segments, model: translator.model };
       } catch (err) {
         if (err?.name === 'AbortError' || controller.signal.aborted) {
           return { ok: false, aborted: true };
@@ -274,6 +284,7 @@ async function handleMessage(message, sender) {
 
       const controller = new AbortController();
       const tabId = sender?.tab?.id;
+      const epoch = cacheEpoch;
       registerController(tabId, controller);
 
       try {
@@ -282,8 +293,10 @@ async function handleMessage(message, sender) {
           controller.signal
         );
 
-        const key = makeCacheKey(message.videoId, message.trackKey, translator.model);
-        await mergeCachedTranslations(key, translations);
+        if (epoch === cacheEpoch) {
+          const key = makeCacheKey(message.videoId, message.trackKey, translator.model);
+          await mergeCachedTranslations(key, translations);
+        }
 
         return { ok: true, translations, model: translator.model };
       } catch (err) {
@@ -359,6 +372,7 @@ async function handleMessage(message, sender) {
     }
 
     case 'CLEAR_CACHE': {
+      cacheEpoch++;
       await clearCache();
       return { ok: true };
     }

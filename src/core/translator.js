@@ -139,10 +139,17 @@ export function parseGeminiTranslationResponse(apiJson, expectedIds) {
   const result = {};
 
   for (const item of list) {
-    if (!item || typeof item.id !== 'number' || !expectedSet.has(item.id)) continue;
+    if (!item) continue;
+    const id =
+      typeof item.id === 'number' && Number.isInteger(item.id)
+        ? item.id
+        : typeof item.id === 'string' && /^\d+$/.test(item.id.trim())
+          ? Number(item.id.trim())
+          : NaN;
+    if (!expectedSet.has(id)) continue;
     const fa = typeof item.fa === 'string' ? item.fa.trim() : '';
     if (fa) {
-      result[item.id] = fa;
+      result[id] = fa;
     }
   }
 
@@ -170,11 +177,16 @@ export function parseGeminiVideoSegments(apiJson, { clipStartSec = 0, clipEndSec
 
   if (candidates.length === 0) return [];
 
-  // Detect whether the model returned absolute video timestamps instead of 0-based clip-relative ones
-  const sortedStarts = candidates.map((c) => c.rawStart).sort((a, b) => a - b);
-  const medianStart = sortedStarts[Math.floor(sortedStarts.length / 2)];
+  // Detect whether the model returned absolute video timestamps instead of 0-based clip-relative ones.
+  // Require timestamps to exceed clip duration (plus a small tolerance) so speech starting late inside
+  // the clip (e.g. relative 43s in a 45s..90s chunk) is not misclassified as absolute.
+  const minStart = Math.min(...candidates.map((c) => c.rawStart));
+  const maxEnd = Math.max(...candidates.map((c) => c.rawEnd));
   const looksAbsolute =
-    clipStartSec >= 15 && medianStart >= clipStartSec - 2 && medianStart <= clipEndSec + 5;
+    clipStartSec >= 15 &&
+    minStart >= clipStartSec - 1 &&
+    maxEnd > durationSec + 1 &&
+    minStart <= clipEndSec + 5;
   const offsetSec = looksAbsolute ? 0 : clipStartSec;
 
   const minMs = Math.round(clipStartSec * 1000);
@@ -435,7 +447,9 @@ export function createGeminiTranslator({
         throw new Error('شناسهٔ ویدیوی یوتیوب نامعتبر است.');
       }
       const clipStartSec = Math.max(0, Math.floor(Number(startSec) || 0));
-      const clipEndSec = Math.max(clipStartSec + 5, Math.ceil(Number(endSec) || clipStartSec + 45));
+      const rawEndSec = Math.ceil(Number(endSec) || clipStartSec + 45);
+      // Cap each request to 120s max so a bad caller or duration can never burn excessive video tokens
+      const clipEndSec = Math.min(clipStartSec + 120, Math.max(clipStartSec + 5, rawEndSec));
       const clipDurationSec = clipEndSec - clipStartSec;
 
       const contextHint = Array.isArray(contextBefore) && contextBefore.length > 0

@@ -492,9 +492,14 @@
     state.hasErrorStop = false;
     state.retryAfterMs = 0;
     state.generation++;
+    state.cues = [];
+    state.translatedMap.clear();
+    state.inFlightIds.clear();
     state.audioChunksInFlight.clear();
     state.audioSegmentsByChunk.clear();
     state.audioChunksDone.clear();
+    state.activeCueId = null;
+    setSubtitleText('');
     setAudioActionVisible(false);
     applyOverlaySettings();
 
@@ -520,6 +525,8 @@
 
     const currentSec = Math.max(0, state.videoEl?.currentTime || 0);
     const durationSec = getVideoDurationSec();
+    // Wait until video metadata is loaded before requesting audio chunks so short videos don't overshoot duration
+    if (!state.videoEl || state.videoEl.readyState < 1 || !Number.isFinite(durationSec)) return;
     const curChunk = Math.floor(currentSec / AUDIO_CHUNK_SEC);
 
     // Process current 45s chunk first, then prefetch 1 chunk ahead

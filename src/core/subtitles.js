@@ -142,8 +142,17 @@
         ? Math.round(curr.endMs)
         : startMs + 2500;
 
-      // Prevent consecutive duplicate cues emitted by rolling caption updates
+      // Merge cues that share the exact same startMs (or collide within <100ms) so binary search stays non-overlapping
       const prev = out[out.length - 1];
+      if (prev && startMs === prev.startMs) {
+        if (prev.text !== text && !prev.text.includes(text)) {
+          prev.text = `${prev.text} ${text}`.trim();
+        }
+        prev.endMs = Math.max(prev.endMs, endMs);
+        continue;
+      }
+
+      // Prevent consecutive duplicate cues emitted by rolling caption updates
       if (prev && prev.text === text && startMs - prev.startMs < 1500) {
         prev.endMs = Math.max(prev.endMs, endMs);
         continue;
@@ -155,10 +164,7 @@
     for (let i = 0; i < out.length - 1; i++) {
       const nextStart = out[i + 1].startMs;
       if (out[i].endMs > nextStart) {
-        out[i].endMs = Math.max(out[i].startMs + 100, nextStart);
-      }
-      if (out[i].endMs < out[i].startMs + 100) {
-        out[i].endMs = out[i].startMs + 100;
+        out[i].endMs = nextStart;
       }
     }
 

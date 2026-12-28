@@ -262,9 +262,14 @@ toggleKeyVisibility.addEventListener('click', () => {
 modelSelect.addEventListener('change', async () => {
   syncCustomModelVisibility();
   if (modelSelect.value !== 'custom') {
+    const nextSettings = { model: modelSelect.value };
+    const typedKey = apiKeyInput.value.trim();
+    if (typedKey) {
+      nextSettings.apiKey = typedKey;
+    }
     const res = await sendBg({
       type: 'SAVE_SETTINGS',
-      settings: { model: modelSelect.value },
+      settings: nextSettings,
     });
     if (res.ok) {
       showFeedback(`مدل روی «${modelSelect.value}» ذخیره شد.`, 'ok');
@@ -450,16 +455,7 @@ testBtn.addEventListener('click', async () => {
   }
   showFeedback('در حال بررسی اتصال به Gemini...', 'ok');
 
-  await sendBg({
-    type: 'SAVE_SETTINGS',
-    settings: {
-      apiKey,
-      enabled: enabledToggle.checked,
-      fontSize: selectedFontSize,
-      subtitleStyle: selectedSubtitleStyle,
-    },
-  });
-
+  // Test first without writing to storage so an active YouTube tab is not interrupted by a failing test
   const res = await sendBg({
     type: 'TEST_CONNECTION',
     apiKey,
