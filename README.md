@@ -13,7 +13,7 @@ Watch English YouTube videos with Persian subtitles, using your own Gemini API k
 
 </div>
 
-[English guide](#english) · [راهنمای فارسی](#persian) · [Download v1.2.1](https://github.com/rezamxs/farsisub/releases/tag/v1.2.1)
+[English guide](#english) · [راهنمای فارسی](#persian) · [Download v1.2.2](https://github.com/rezamxs/farsisub/releases/tag/v1.2.2)
 
 ![زیرنویس فارسی در سه حالت شیشه‌ای، تیره و بدون کادر همراه با پنل تنظیمات فارسی‌ساب](docs/images/subtitle-styles.gif)
 
@@ -24,9 +24,9 @@ Watch English YouTube videos with Persian subtitles, using your own Gemini API k
 <a id="english"></a>
 ## Install and setup
 
-On Chrome, Edge, or Brave, unzip [farsisub-v1.2.1-chrome.zip](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-chrome.zip). Open the extensions page, turn on Developer mode, click **Load unpacked**, and pick the folder with `manifest.json`.
+On Chrome, Edge, or Brave, unzip [farsisub-v1.2.2-chrome.zip](https://github.com/rezamxs/farsisub/releases/download/v1.2.2/farsisub-v1.2.2-chrome.zip). Open the extensions page, turn on Developer mode, click **Load unpacked**, and pick the folder with `manifest.json`.
 
-On Firefox 128+, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select [farsisub-v1.2.1-firefox.xpi](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-firefox.xpi). Temporary add-ons clear when Firefox restarts, so you load the file again next time.
+On Firefox 128+, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select [farsisub-v1.2.2-firefox.xpi](https://github.com/rezamxs/farsisub/releases/download/v1.2.2/farsisub-v1.2.2-firefox.xpi). Temporary add-ons clear when Firefox restarts, so you load the file again next time.
 
 After installing, open the popup, paste a [Gemini API key](https://aistudio.google.com/apikey), click **Test connection**, and reload any open YouTube tab. Press **فا** on a video when you want subtitles.
 
@@ -68,13 +68,13 @@ In caption mode, the extension sends only the English subtitle text and a few pr
 
 ### کروم، اج و بریو
 
-1. فایل [farsisub-v1.2.1-chrome.zip](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-chrome.zip) را از بخش [Releases](https://github.com/rezamxs/farsisub/releases) دانلود و از حالت فشرده خارج کنید (یا مخزن را `clone` کنید).
+1. فایل [farsisub-v1.2.2-chrome.zip](https://github.com/rezamxs/farsisub/releases/download/v1.2.2/farsisub-v1.2.2-chrome.zip) را از بخش [Releases](https://github.com/rezamxs/farsisub/releases) دانلود و از حالت فشرده خارج کنید (یا مخزن را `clone` کنید).
 2. به `chrome://extensions` بروید و **Developer mode** را روشن کنید.
 3. **Load unpacked** را بزنید و پوشه‌ای را که `manifest.json` داخلش هست انتخاب کنید.
 
 ### فایرفاکس (نسخه ۱۲۸ به بالا)
 
-1. فایل [farsisub-v1.2.1-firefox.xpi](https://github.com/rezamxs/farsisub/releases/download/v1.2.1/farsisub-v1.2.1-firefox.xpi) را دانلود کنید.
+1. فایل [farsisub-v1.2.2-firefox.xpi](https://github.com/rezamxs/farsisub/releases/download/v1.2.2/farsisub-v1.2.2-firefox.xpi) را دانلود کنید.
 2. وارد `about:debugging#/runtime/this-firefox` شوید.
 3. روی **Load Temporary Add-on...** بزنید و همین فایل `.xpi` را انتخاب کنید. این روش موقت است و با بستن و باز کردن فایرفاکس باید تکرار شود.
 
