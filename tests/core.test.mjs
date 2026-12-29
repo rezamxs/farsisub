@@ -19,6 +19,7 @@ import {
   sanitizeModelName,
   formatGeminiHttpError,
 } from '../src/core/translator.js';
+import { checkForUpdate, isNewerVersion } from '../src/core/update-check.js';
 
 const require = createRequire(import.meta.url);
 const Subtitles = require('../src/core/subtitles.js');
@@ -597,4 +598,62 @@ test('listAvailableModels filters generateContent Gemini text models and priorit
     models.map((m) => m.id),
     ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.9-flash-preview', 'gemini-3.1-pro-preview']
   );
+});
+
+test('update-check locks only on confirmed newer release and fails open offline', async () => {
+  assert.equal(isNewerVersion('v1.3.0', '1.2.1'), true);
+  assert.equal(isNewerVersion('1.2.1', '1.2.1'), false);
+  assert.equal(isNewerVersion('1.2.0', '1.2.1'), false);
+
+  const data = {};
+  const storage = {
+    get: async (k) => ({ [k]: data[k] }),
+    set: async (obj) => Object.assign(data, obj),
+  };
+
+  let fetches = 0;
+  const newerFetch = async () => {
+    fetches++;
+    return {
+      ok: true,
+      async json() {
+        return {
+          tag_name: 'v1.3.0',
+          html_url: 'https://github.com/rezamxs/farsisub/releases/tag/v1.3.0',
+          draft: false,
+          prerelease: false,
+        };
+      },
+    };
+  };
+
+  const first = await checkForUpdate({ currentVersion: '1.2.1', storage, fetchImpl: newerFetch, now: 1000 });
+  assert.equal(first.updateRequired, true);
+  assert.equal(first.latestVersion, '1.3.0');
+  assert.equal(fetches, 1);
+
+  // Within TTL: served from cache
+  const cached = await checkForUpdate({ currentVersion: '1.2.1', storage, fetchImpl: newerFetch, now: 2000 });
+  assert.equal(cached.updateRequired, true);
+  assert.equal(fetches, 1);
+
+  // After user installs v1.3.0, stale cache for 1.2.1 is ignored
+  const upgraded = await checkForUpdate({
+    currentVersion: '1.3.0',
+    storage,
+    fetchImpl: newerFetch,
+    now: 2500,
+  });
+  assert.equal(upgraded.updateRequired, false);
+  assert.equal(fetches, 2);
+
+  // Offline check with empty cache fails open
+  const freshStorage = { get: async () => ({}), set: async () => {} };
+  const offline = await checkForUpdate({
+    currentVersion: '1.2.1',
+    storage: freshStorage,
+    fetchImpl: async () => { throw new Error('offline'); },
+  });
+  assert.equal(offline.updateRequired, false);
+  assert.equal(offline.offline, true);
 });

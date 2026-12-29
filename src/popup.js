@@ -27,9 +27,36 @@ const retryVideoBtn = document.getElementById('retryVideoBtn');
 const previewFrame = document.getElementById('previewFrame');
 const sizeButtons = Array.from(document.querySelectorAll('.seg-btn'));
 const styleButtons = Array.from(document.querySelectorAll('.style-btn'));
+const updateGate = document.getElementById('updateGate');
+const updateDetail = document.getElementById('updateDetail');
+const updateLink = document.getElementById('updateLink');
+const recheckUpdateBtn = document.getElementById('recheckUpdateBtn');
 
 let selectedFontSize = 'medium';
 let selectedSubtitleStyle = 'glass';
+let updateBlocked = false;
+
+function applyUpdateGate(info) {
+  const blocked = Boolean(info?.updateRequired);
+  updateBlocked = blocked;
+  updateGate.hidden = !blocked;
+  if (blocked) {
+    updateDetail.textContent = `نسخهٔ فعلی: v${info.currentVersion} · نسخهٔ جدید: v${info.latestVersion}. برای ادامهٔ استفاده، نسخهٔ جدید را نصب کنید.`;
+    if (info.releaseUrl) updateLink.href = info.releaseUrl;
+  }
+  const controls = [
+    enabledToggle,
+    autoTranslateToggle,
+    startVideoBtn,
+    audioModeBtn,
+    retryVideoBtn,
+    saveBtn,
+    testBtn,
+  ];
+  for (const el of controls) {
+    if (el) el.disabled = blocked;
+  }
+}
 
 const REQUIRED_ORIGINS = ['https://generativelanguage.googleapis.com/*'];
 
@@ -239,6 +266,8 @@ async function refreshVideoStatus() {
 }
 
 async function loadState() {
+  const updateRes = await sendBg({ type: 'CHECK_UPDATE' });
+  applyUpdateGate(updateRes);
   const res = await sendBg({ type: 'GET_SETTINGS' });
   if (res.ok && res.settings) {
     enabledToggle.checked = Boolean(res.settings.enabled);
@@ -250,8 +279,23 @@ async function loadState() {
   } else {
     populateModelOptions(null, DEFAULT_MODEL);
   }
-  await Promise.all([refreshCacheStats(), refreshVideoStatus()]);
+  if (!updateBlocked) {
+    await Promise.all([refreshCacheStats(), refreshVideoStatus()]);
+  } else {
+    await refreshCacheStats();
+  }
 }
+
+recheckUpdateBtn.addEventListener('click', async () => {
+  recheckUpdateBtn.disabled = true;
+  const res = await sendBg({ type: 'CHECK_UPDATE', force: true });
+  recheckUpdateBtn.disabled = false;
+  applyUpdateGate(res);
+  if (!res.updateRequired) {
+    showFeedback('افزونه به‌روز است.', 'ok');
+    await refreshVideoStatus();
+  }
+});
 
 toggleKeyVisibility.addEventListener('click', () => {
   const isPassword = apiKeyInput.type === 'password';
@@ -509,4 +553,6 @@ clearCacheBtn.addEventListener('click', async () => {
 
 loadState();
 // Keep the live progress strip fresh while the popup is open
-setInterval(refreshVideoStatus, 1500);
+setInterval(() => {
+  if (!updateBlocked) refreshVideoStatus();
+}, 1500);
