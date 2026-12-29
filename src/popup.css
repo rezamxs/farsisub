@@ -87,6 +87,46 @@ body {
   color: var(--ink-muted);
 }
 
+/* Mandatory update gate */
+.update-gate {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-gate[hidden] {
+  display: none;
+}
+
+.update-gate strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.update-gate p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.update-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.update-link {
+  flex: 1;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Live video status strip */
 .live-strip {
   padding: 11px 12px;

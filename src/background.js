@@ -12,6 +12,25 @@ import {
   makeCacheKey,
   mergeCachedTranslations,
 } from './cache.js';
+import { checkForUpdate } from './core/update-check.js';
+
+async function checkExtensionUpdate(force = false) {
+  return checkForUpdate({
+    currentVersion: chrome.runtime?.getManifest?.()?.version || '0.0.0',
+    force,
+  });
+}
+
+function updateBlockedResponse(update) {
+  return {
+    ok: false,
+    updateRequired: true,
+    currentVersion: update.currentVersion,
+    latestVersion: update.latestVersion,
+    releaseUrl: update.releaseUrl,
+    error: `نسخهٔ جدید فارسی‌ساب (v${update.latestVersion}) منتشر شده است. برای ادامهٔ استفاده، افزونه را به‌روزرسانی کنید.`,
+  };
+}
 
 const DEFAULT_SETTINGS = {
   apiKey: '',
@@ -125,6 +144,11 @@ async function handleMessage(message, sender) {
   }
 
   switch (message.type) {
+    case 'CHECK_UPDATE': {
+      const update = await checkExtensionUpdate(Boolean(message.force));
+      return { ok: true, ...update };
+    }
+
     case 'GET_SETTINGS': {
       const settings = await getSettings();
       return { ok: true, settings };
@@ -216,6 +240,9 @@ async function handleMessage(message, sender) {
     }
 
     case 'TRANSCRIBE_VIDEO_CHUNK': {
+      const update = await checkExtensionUpdate(false);
+      if (update.updateRequired) return updateBlockedResponse(update);
+
       const chunkIndex = Number(message.chunkIndex);
       if (!Number.isInteger(chunkIndex) || chunkIndex < 0) {
         return { ok: false, error: 'شمارهٔ بخش ویدیو نامعتبر است.' };
@@ -273,6 +300,9 @@ async function handleMessage(message, sender) {
     }
 
     case 'TRANSLATE_BATCH': {
+      const update = await checkExtensionUpdate(false);
+      if (update.updateRequired) return updateBlockedResponse(update);
+
       if (!Array.isArray(message.cues) || message.cues.length === 0) {
         return { ok: true, translations: {} };
       }
@@ -325,6 +355,8 @@ async function handleMessage(message, sender) {
     }
 
     case 'RETRY_ACTIVE_TAB': {
+      const update = await checkExtensionUpdate(false);
+      if (update.updateRequired) return updateBlockedResponse(update);
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
       try {
@@ -339,6 +371,8 @@ async function handleMessage(message, sender) {
     }
 
     case 'START_VIDEO_ACTIVE_TAB': {
+      const update = await checkExtensionUpdate(false);
+      if (update.updateRequired) return updateBlockedResponse(update);
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
       try {
@@ -353,6 +387,8 @@ async function handleMessage(message, sender) {
     }
 
     case 'START_AUDIO_MODE_ACTIVE_TAB': {
+      const update = await checkExtensionUpdate(false);
+      if (update.updateRequired) return updateBlockedResponse(update);
       const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!activeTab?.id) return { ok: false, error: 'تب فعال یوتیوب پیدا نشد.' };
       try {
