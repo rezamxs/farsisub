@@ -118,6 +118,14 @@ node --test tests/core.test.mjs
 node scripts/package.mjs
 ```
 
+## مشارکت (Contributing)
+
+گزارش باگ و ارسال Pull Request آزاد است. دستورالعمل تست محلی و ارسال تغییرات در [CONTRIBUTING.md](CONTRIBUTING.md) قرار دارد.
+
+## منابع شخص ثالث (Third-party notices)
+
+جزئیات سرویس‌های بیرونی (Gemini API و یوتیوب) و فونت‌های سیستمی در [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) ثبت شده است. این مخزن هیچ فایل فونت تجاری یا وابستگی runtime خارجی را بازنشر نمی‌کند.
+
 ## مجوز
 
 [MIT](LICENSE)
